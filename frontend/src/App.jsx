@@ -1,22 +1,29 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import Layout from './components/layout/Layout.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
+import InventoryPage from './pages/InventoryPage.jsx';
+import BatchesPage from './pages/BatchesPage.jsx';
+import ForecastPage from './pages/ForecastPage.jsx';
+import NotFoundPage from './pages/NotFoundPage.jsx';
 
-function App() {
+// The route table: which URL shows which page.
+// Every route nested inside the <Layout /> route is drawn inside Layout's
+// <Outlet />, so the sidebar and header stay on screen while the page changes.
+export default function App() {
   return (
-    <div className="min-h-screen bg-[#142D4E] flex items-center justify-center">
-      <div className="bg-white p-10 rounded-2xl shadow-xl text-center">
-        <h1 className="text-4xl font-bold text-[#159A9C]">
-          MediCycle AI
-        </h1>
+    <Routes>
+      <Route element={<Layout />}>
+        {/* "/" sends visitors to the dashboard. `replace` keeps "/" out of the back-button history. */}
+        <Route index element={<Navigate to="/dashboard" replace />} />
 
-        <p className="mt-4 text-gray-600">
-          Predict. Prevent. Preserve.
-        </p>
+        <Route path="dashboard" element={<DashboardPage />} />
+        <Route path="inventory" element={<InventoryPage />} />
+        <Route path="batches" element={<BatchesPage />} />
+        <Route path="forecast" element={<ForecastPage />} />
 
-        <button className="mt-6 bg-[#159A9C] text-white px-6 py-3 rounded-lg hover:bg-teal-700">
-          Let's Build!
-        </button>
-      </div>
-    </div>
-  )
+        {/* "*" matches any other URL. */}
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
 }
-
-export default App
