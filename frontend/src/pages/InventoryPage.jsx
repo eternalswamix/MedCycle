@@ -1,36 +1,124 @@
-import { useState } from 'react';
+
+import { useEffect, useCallback, useMemo, useState } from 'react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import Panel from '../components/ui/Panel.jsx';
 import Icon from '../components/ui/Icon.jsx';
+import { apiRequest } from '../services/api.js';
+import { useOrganization } from '../hooks/useOrganization.js';
 
-// ---------------------------------------------------------------------------
-// SYNTHETIC SAMPLE DATA. No real records. Replaced by mock/API data in Goal 5.
-// ---------------------------------------------------------------------------
-const SAMPLE_MEDICINES = [
-  { id: 'med-1', name: 'Paracetamol 500 mg Tablets', category: 'Analgesic', unit: 'Tablet', reorderLevel: 400, stock: 1850 },
-  { id: 'med-2', name: 'Amoxicillin 500 mg Capsules', category: 'Antibiotic', unit: 'Capsule', reorderLevel: 300, stock: 280 },
-  { id: 'med-3', name: 'Metformin 500 mg Tablets', category: 'Antidiabetic', unit: 'Tablet', reorderLevel: 500, stock: 960 },
-  { id: 'med-4', name: 'Omeprazole 20 mg Capsules', category: 'Antacid', unit: 'Capsule', reorderLevel: 250, stock: 640 },
-  { id: 'med-5', name: 'Oral Rehydration Salts', category: 'Rehydration', unit: 'Sachet', reorderLevel: 200, stock: 180 },
-  { id: 'med-6', name: 'Amlodipine 5 mg Tablets', category: 'Cardiovascular', unit: 'Tablet', reorderLevel: 350, stock: 720 },
-  { id: 'med-7', name: 'Salbutamol 100 mcg Inhaler', category: 'Respiratory', unit: 'Inhaler', reorderLevel: 60, stock: 150 },
-  { id: 'med-8', name: 'Insulin Glargine 100 IU/mL', category: 'Antidiabetic', unit: 'Vial', reorderLevel: 40, stock: 55 },
-];
-
-// Build the category list once from the data (sorted, no duplicates).
-const CATEGORIES = [...new Set(SAMPLE_MEDICINES.map((medicine) => medicine.category))].sort();
+const initialForm = {
+  name: '',
+  generic_name: '',
+  dosage_form: 'tablet',
+  strength: '',
+  category: '',
+  unit_type: 'tablet',
+  storage_condition: 'room_temp',
+  unit_cost: '0',
+  reorder_lead_time_days: '7',
+};
 
 export default function InventoryPage() {
-  // "State" is a value React remembers. When it changes, the page redraws.
+  const { organization } = useOrganization();
+
+  const [medicines, setMedicines] = useState([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(initialForm);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [success, setSuccess] = useState('');
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const visibleMedicines = SAMPLE_MEDICINES.filter((medicine) => {
+  const loadMedicines = useCallback(async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const result = await apiRequest('/medicines', organization.id);
+      setMedicines(result.data || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [organization.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchMedicines() {
+      try {
+        const result = await apiRequest('/medicines', organization.id);
+        if (!cancelled) {
+          setMedicines(result.data || []);
+          setError('');
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    fetchMedicines();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [organization.id]);
+
+  const categories = useMemo(
+    () => [...new Set(medicines.map((m) => m.category).filter(Boolean))].sort(),
+    [medicines]
+  );
+
+  const visibleMedicines = medicines.filter((medicine) => {
+    const search = query.trim().toLowerCase();
     const matchesCategory = category === 'all' || medicine.category === category;
-    const matchesQuery = medicine.name.toLowerCase().includes(normalizedQuery);
+    const matchesQuery =
+      medicine.name.toLowerCase().includes(search) ||
+      (medicine.generic_name || '').toLowerCase().includes(search);
+
     return matchesCategory && matchesQuery;
   });
+
+  function updateField(event) {
+    const { name, value } = event.target;
+    setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setFormError('');
+    setSuccess('');
+
+    try {
+      await apiRequest('/medicines', organization.id, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          unit_cost: Number(form.unit_cost),
+          reorder_lead_time_days: Number(form.reorder_lead_time_days),
+        }),
+      });
+
+      setForm(initialForm);
+      setShowForm(false);
+      setSuccess('Medicine added successfully.');
+      await loadMedicines();
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputClass =
+    'w-full rounded-lg border border-brand-navy/20 bg-white px-3 py-2 text-sm text-brand-navy';
 
   return (
     <>
@@ -40,22 +128,104 @@ export default function InventoryPage() {
         actions={
           <button
             type="button"
-            disabled
-            title="Coming soon: the Add Medicine form is built in a later step"
-            className="inline-flex items-center gap-2 rounded-lg bg-brand-teal px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={() => {
+              setShowForm((current) => !current);
+              setFormError('');
+              setSuccess('');
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-teal px-4 py-2 text-sm font-semibold text-white shadow-sm"
           >
             <Icon name="plus" className="h-4 w-4" />
-            Add Medicine
+            {showForm ? 'Close Form' : 'Add Medicine'}
           </button>
         }
       />
 
+      {showForm && (
+        <Panel title="Add new medicine" description="Enter the medicine details.">
+          <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
+            <label className="text-sm font-medium">
+              Medicine name *
+              <input className={`${inputClass} mt-1`} name="name" value={form.name} onChange={updateField} required />
+            </label>
+
+            <label className="text-sm font-medium">
+              Generic name *
+              <input className={`${inputClass} mt-1`} name="generic_name" value={form.generic_name} onChange={updateField} required />
+            </label>
+
+            <label className="text-sm font-medium">
+              Dosage form *
+              <select className={`${inputClass} mt-1`} name="dosage_form" value={form.dosage_form} onChange={updateField} required>
+                {['tablet', 'capsule', 'syrup', 'injection', 'cream', 'drops', 'other'].map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="text-sm font-medium">
+              Strength *
+              <input className={`${inputClass} mt-1`} name="strength" value={form.strength} onChange={updateField} placeholder="e.g. 500mg" required />
+            </label>
+
+            <label className="text-sm font-medium">
+              Category
+              <input className={`${inputClass} mt-1`} name="category" value={form.category} onChange={updateField} placeholder="e.g. Analgesic" />
+            </label>
+
+            <label className="text-sm font-medium">
+              Unit type
+              <select className={`${inputClass} mt-1`} name="unit_type" value={form.unit_type} onChange={updateField}>
+                {['tablet', 'capsule', 'bottle', 'vial', 'strip', 'piece', 'pack'].map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="text-sm font-medium">
+              Storage condition
+              <select className={`${inputClass} mt-1`} name="storage_condition" value={form.storage_condition} onChange={updateField}>
+                <option value="room_temp">Room temperature</option>
+                <option value="refrigerated">Refrigerated</option>
+                <option value="frozen">Frozen</option>
+              </select>
+            </label>
+
+            <label className="text-sm font-medium">
+              Unit cost (₹)
+              <input className={`${inputClass} mt-1`} type="number" min="0" step="0.01" name="unit_cost" value={form.unit_cost} onChange={updateField} required />
+            </label>
+
+            <label className="text-sm font-medium">
+              Reorder lead time (days)
+              <input className={`${inputClass} mt-1`} type="number" min="1" step="1" name="reorder_lead_time_days" value={form.reorder_lead_time_days} onChange={updateField} required />
+            </label>
+
+            {formError && (
+              <p className="text-sm text-red-700 sm:col-span-2">{formError}</p>
+            )}
+
+            <div className="flex gap-3 sm:col-span-2">
+              <button type="submit" disabled={saving} className="rounded-lg bg-brand-teal px-5 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                {saving ? 'Saving...' : 'Save Medicine'}
+              </button>
+              <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-brand-navy/20 px-5 py-2 text-sm">
+                Cancel
+              </button>
+            </div>
+          </form>
+        </Panel>
+      )}
+
+      {success && (
+        <p className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">{success}</p>
+      )}
+
       <Panel
         title="Medicine catalog"
-        description="Sample data only. Add, edit and delete arrive in a later step."
+        description="Live medicine records from MediCycle."
         bodyClassName="p-0"
       >
-        {/* Search and filter controls */}
         <div className="flex flex-col gap-3 border-b border-brand-navy/10 p-5 sm:flex-row">
           <div className="relative flex-1">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-brand-grey/60">
@@ -65,99 +235,72 @@ export default function InventoryPage() {
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search medicines…"
+              placeholder="Search medicines..."
               aria-label="Search medicines"
-              className="w-full rounded-lg border border-brand-navy/20 bg-white py-2 pl-9 pr-3 text-sm text-brand-navy placeholder:text-brand-grey/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal"
+              className="w-full rounded-lg border border-brand-navy/20 bg-white py-2 pl-9 pr-3 text-sm text-brand-navy"
             />
           </div>
+
           <select
             value={category}
             onChange={(event) => setCategory(event.target.value)}
             aria-label="Filter by category"
-            className="rounded-lg border border-brand-navy/20 bg-white px-3 py-2 text-sm text-brand-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal"
+            className="rounded-lg border border-brand-navy/20 bg-white px-3 py-2 text-sm text-brand-navy"
           >
             <option value="all">All categories</option>
-            {CATEGORIES.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
+            {categories.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
 
-        <p className="px-5 pt-3 text-xs text-brand-grey/80" aria-live="polite">
-          Showing {visibleMedicines.length} of {SAMPLE_MEDICINES.length} medicines
-        </p>
+        {loading ? (
+          <p className="p-8 text-center text-sm text-brand-grey">Loading medicines...</p>
+        ) : error ? (
+          <p className="p-8 text-center text-sm text-red-700">Failed to load medicines: {error}</p>
+        ) : (
+          <>
+            <p className="px-5 pt-3 text-xs text-brand-grey/80">
+              Showing {visibleMedicines.length} of {medicines.length} medicines
+            </p>
 
-        <div className="overflow-x-auto p-5 pt-3">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-brand-light text-xs uppercase tracking-wide text-brand-navy">
-              <tr>
-                <th className="rounded-l-lg px-4 py-3 font-semibold">Medicine</th>
-                <th className="px-4 py-3 font-semibold">Category</th>
-                <th className="px-4 py-3 font-semibold">Unit</th>
-                <th className="px-4 py-3 text-right font-semibold">Reorder level</th>
-                <th className="px-4 py-3 text-right font-semibold">In stock</th>
-                <th className="rounded-r-lg px-4 py-3 text-right font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleMedicines.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-brand-grey/80">
-                    No medicines match your search. Try a different name or category.
-                  </td>
-                </tr>
-              ) : (
-                visibleMedicines.map((medicine) => {
-                  const isLow = medicine.stock <= medicine.reorderLevel;
-                  return (
-                    <tr key={medicine.id} className="border-t border-brand-navy/10">
-                      <td className="px-4 py-3 font-medium text-brand-navy">{medicine.name}</td>
-                      <td className="px-4 py-3">{medicine.category}</td>
-                      <td className="px-4 py-3">{medicine.unit}</td>
-                      <td className="px-4 py-3 text-right">
-                        {medicine.reorderLevel.toLocaleString('en-IN')}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="font-semibold text-brand-navy">
-                          {medicine.stock.toLocaleString('en-IN')}
-                        </span>
-                        {isLow && (
-                          <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                            At or below reorder level
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex justify-end gap-1">
-                          <button
-                            type="button"
-                            disabled
-                            title="Coming soon"
-                            aria-label={`Edit ${medicine.name}`}
-                            className="rounded-lg p-2 text-brand-navy hover:bg-brand-light disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <Icon name="edit" className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled
-                            title="Coming soon"
-                            aria-label={`Delete ${medicine.name}`}
-                            className="rounded-lg p-2 text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <Icon name="trash" className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
+            <div className="overflow-x-auto p-5 pt-3">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-brand-light text-xs uppercase tracking-wide text-brand-navy">
+                  <tr>
+                    <th className="rounded-l-lg px-4 py-3">Medicine</th>
+                    <th className="px-4 py-3">Category</th>
+                    <th className="px-4 py-3">Unit</th>
+                    <th className="px-4 py-3 text-right">Lead time</th>
+                    <th className="px-4 py-3 text-right">In stock</th>
+                    <th className="rounded-r-lg px-4 py-3 text-right">Earliest expiry</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleMedicines.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center text-brand-grey">No medicines found.</td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  ) : visibleMedicines.map((medicine) => (
+                    <tr key={medicine.id} className="border-t border-brand-navy/10">
+                      <td className="px-4 py-3 font-medium text-brand-navy">
+                        {medicine.name}
+                        <span className="block text-xs text-brand-grey">
+                          {medicine.generic_name || medicine.strength || ''}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">{medicine.category || 'Uncategorized'}</td>
+                      <td className="px-4 py-3">{medicine.unit_type}</td>
+                      <td className="px-4 py-3 text-right">{medicine.reorder_lead_time_days} days</td>
+                      <td className="px-4 py-3 text-right font-semibold">
+                        {(medicine.total_active_stock || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-4 py-3 text-right">{medicine.earliest_expiry || 'N/A'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </Panel>
     </>
   );
