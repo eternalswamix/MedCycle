@@ -186,7 +186,7 @@ def create_app(test_config=None):
             "status": "healthy" if db_status == "connected" else "degraded",
             "database": db_status,
             "message": (
-                "MediCycle AI backend is running"
+                "Pill Safe backend is running"
                 if db_status == "connected"
                 else "Database connection unavailable"
             ),

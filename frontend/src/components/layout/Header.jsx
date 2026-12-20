@@ -59,7 +59,7 @@ export default function Header({
 
         <div className="hidden min-w-0 items-center gap-2 sm:flex">
           <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
-            {currentPage ? currentPage.label : 'MediCycle AI'}
+            {currentPage ? currentPage.label : 'Pill Safe'}
           </p>
         </div>
 

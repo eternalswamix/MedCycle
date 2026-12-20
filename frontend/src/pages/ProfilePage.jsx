@@ -2,9 +2,10 @@ import { useState } from 'react';
 import {
   SelectInput,
   TextInput,
+  sanitizePhoneInput,
   validatePassword,
+  validatePersonName,
   validatePhone,
-  validateRequired,
 } from '../components/forms/index.js';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
@@ -33,7 +34,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
     if (saving) return;
 
     const nextErr = {
-      full_name: validateRequired(form.full_name, 'Full name'),
+      full_name: validatePersonName(form.full_name, 'Full name'),
       phone: validatePhone(form.phone, { required: false }),
     };
     setErrors(nextErr);
@@ -71,16 +72,27 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
         name="full_name"
         label="Full name"
         value={form.full_name}
-        onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))}
+        onChange={(e) => {
+          setForm((p) => ({ ...p, full_name: e.target.value }));
+          setErrors((p) => ({ ...p, full_name: '' }));
+        }}
+        maxLength={20}
         required
         disabled={saving}
         error={errors.full_name}
       />
       <TextInput
         name="phone"
+        type="tel"
+        inputMode="tel"
         label="Phone number"
         value={form.phone}
-        onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+        onChange={(e) => {
+          const cleanPhone = sanitizePhoneInput(e.target.value);
+          setForm((p) => ({ ...p, phone: cleanPhone }));
+          setErrors((p) => ({ ...p, phone: '' }));
+        }}
+        maxLength={18}
         disabled={saving}
         error={errors.phone}
       />

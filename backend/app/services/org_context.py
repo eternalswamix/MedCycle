@@ -36,6 +36,7 @@ class _CachedAuthSnapshot:
     org_id: uuid.UUID
     org_name: str
     org_type: str
+    org_registration_mode: str
     store_id: uuid.UUID | None
     store_name: str | None
     store_is_active: bool
@@ -85,7 +86,12 @@ def get_authorized_stores_for_member(
 
 
 def _snapshot_to_context(snap: _CachedAuthSnapshot, user: AuthenticatedUser) -> TenantContext:
-    org_obj = Organization(id=snap.org_id, name=snap.org_name, org_type=snap.org_type)
+    org_obj = Organization(
+        id=snap.org_id,
+        name=snap.org_name,
+        org_type=snap.org_type,
+        registration_mode=snap.org_registration_mode,
+    )
     store_obj = (
         Store(id=snap.store_id, organization_id=snap.org_id, name=snap.store_name, is_active=snap.store_is_active)
         if snap.store_id is not None
@@ -251,6 +257,7 @@ def _resolve_auth_snapshot_from_db(
             org_id=organization.id,
             org_name=organization.name,
             org_type=organization.org_type,
+            org_registration_mode=organization.registration_mode,
             store_id=resolved_store.id if resolved_store else None,
             store_name=resolved_store.name if resolved_store else None,
             store_is_active=bool(resolved_store.is_active) if resolved_store else True,

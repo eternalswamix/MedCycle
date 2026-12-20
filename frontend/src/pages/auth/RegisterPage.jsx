@@ -2,15 +2,25 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthShell from '../../components/auth/AuthShell.jsx';
 import {
+  CityInput,
   SelectInput,
+  StateInput,
   TextInput,
+  sanitizePhoneInput,
+  sanitizePinCodeInput,
+  validateAddress,
+  validateCity,
   validateEmail,
   validateGstin,
   validatePassword,
+  validatePersonName,
   validatePhone,
   validatePinCode,
   validateRequired,
+  validateState,
+  validateStoreName,
 } from '../../components/forms/index.js';
+import Icon from '../../components/ui/Icon.jsx';
 import NoticeBanner from '../../components/ui/NoticeBanner.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
 
@@ -35,7 +45,6 @@ const INITIAL_FORM = {
   phone: '',
   organization_name: '',
   org_type: 'pharmacy_chain',
-  contact_email: '',
   store_name: '',
   store_code: 'MAIN-01',
   store_type: 'retail_pharmacy',
@@ -51,7 +60,9 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const { isConfigured, configError, signUpWithWorkspace } = useAuth();
 
-  const [mode, setMode] = useState('single_pharmacy');
+  const [mode, setMode] = useState(null);
+  const [stage, setStage] = useState('account');
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
@@ -65,50 +76,75 @@ export default function RegisterPage() {
     setServerError('');
   }
 
-  function validateForm() {
+  function chooseMode(selectedMode) {
+    setMode(selectedMode);
+    setStage('account');
+    setErrors({});
+    setServerError('');
+  }
+
+  function validateAccountStage() {
     const next = {
-      owner_name: validateRequired(form.owner_name, 'Owner name'),
+      owner_name: validatePersonName(form.owner_name, 'Owner name'),
       email: validateEmail(form.email),
       password: validatePassword(form.password),
       phone: validatePhone(form.phone),
-      store_name: validateRequired(
-        form.store_name,
-        mode === 'single_pharmacy' ? 'Pharmacy / store name' : 'First store name'
-      ),
-      address_line1: validateRequired(form.address_line1, 'Address'),
-      city: validateRequired(form.city, 'City'),
-      state: validateRequired(form.state, 'State'),
-      pin_code: validatePinCode(form.pin_code),
-      gstin: validateGstin(form.gstin),
     };
 
     if (mode === 'multi_store') {
       next.organization_name = validateRequired(form.organization_name, 'Organization name');
-      if (form.contact_email.trim()) {
-        next.contact_email = validateEmail(form.contact_email, { required: false });
-      }
     }
 
     setErrors(next);
     return !Object.values(next).some(Boolean);
   }
 
+  function validateStoreStage() {
+    const next = {
+      store_name: validateStoreName(
+        form.store_name,
+        mode === 'single_pharmacy' ? 'Pharmacy / store name' : 'First store name'
+      ),
+      address_line1: validateAddress(form.address_line1, 'Street address'),
+      city: validateCity(form.city, { state: form.state }),
+      state: validateState(form.state),
+      pin_code: validatePinCode(form.pin_code, { state: form.state }),
+      gstin: validateGstin(form.gstin),
+    };
+
+    setErrors(next);
+    return !Object.values(next).some(Boolean);
+  }
+
+  function handleContinueToStore() {
+    setServerError('');
+    if (validateAccountStage()) {
+      setStage('store');
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
-    if (submitting || !validateForm()) return;
+    if (submitting || !mode) return;
+
+    if (stage === 'account') {
+      handleContinueToStore();
+      return;
+    }
+
+    if (!validateStoreStage()) return;
 
     setSubmitting(true);
     setServerError('');
     setConfirmationMessage('');
 
+    const normalizedOwnerEmail = form.email.trim().toLowerCase();
+
     const onboardingPayload = {
       registration_mode: mode,
       owner_name: form.owner_name.trim(),
       phone: form.phone.trim(),
-      contact_email:
-        mode === 'multi_store' && form.contact_email.trim()
-          ? form.contact_email.trim()
-          : form.email.trim(),
+      contact_email: normalizedOwnerEmail,
       organization_name:
         mode === 'single_pharmacy'
           ? form.store_name.trim()
@@ -116,6 +152,7 @@ export default function RegisterPage() {
       org_type: mode === 'single_pharmacy' ? 'pharmacy' : form.org_type,
       store: {
         store_name: form.store_name.trim(),
+        store_email: mode === 'single_pharmacy' ? normalizedOwnerEmail : null,
         store_code: form.store_code.trim() || 'MAIN-01',
         store_type:
           mode === 'single_pharmacy' ? 'retail_pharmacy' : form.store_type,
@@ -151,11 +188,104 @@ export default function RegisterPage() {
     }
   }
 
+  const headerTitle =
+    mode === 'single_pharmacy'
+      ? 'Single Pharmacy'
+      : mode === 'multi_store'
+        ? 'Multi-Store Organization'
+        : 'Create workspace';
+
+  const headerSubtitle = !mode
+    ? 'How are you setting up Pill Safe?'
+    : stage === 'account'
+      ? mode === 'multi_store'
+        ? 'Enter your account and organization details.'
+        : 'Enter your owner account details.'
+      : mode === 'multi_store'
+        ? 'Add your first branch store and address.'
+        : 'Add your pharmacy name and address.';
+
+  const modeSwitchControl = mode ? (
+    <div
+      role="group"
+      aria-label="Workspace type"
+      className="inline-flex items-center rounded-xl border border-slate-200/80 bg-slate-100/80 p-1 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)]"
+    >
+      {[
+        { id: 'single_pharmacy', label: 'Single', icon: 'store' },
+        { id: 'multi_store', label: 'Multi-Store', icon: 'building' },
+      ].map((opt) => {
+        const active = mode === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            disabled={submitting}
+            onClick={() => {
+              if (!active) {
+                setMode(opt.id);
+                setErrors({});
+                setServerError('');
+              }
+            }}
+            aria-pressed={active}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              active
+                ? 'bg-white text-brand-navy shadow-[0_2px_6px_-1px_rgba(11,31,58,0.14),inset_0_1px_0_rgba(255,255,255,1)]'
+                : 'text-slate-500 hover:text-brand-navy'
+            } disabled:opacity-50`}
+          >
+            <Icon
+              name={opt.icon}
+              className={`h-3.5 w-3.5 ${active ? 'text-brand-teal' : 'text-slate-400'}`}
+            />
+            <span>{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
   return (
     <AuthShell
-      wide
-      title="Create your MediCycle AI workspace"
-      subtitle="Register an independent pharmacy or a multi-branch healthcare organization."
+      wide={Boolean(mode)}
+      split
+      title={headerTitle}
+      subtitle={headerSubtitle}
+      headerAction={modeSwitchControl}
+      asideTitle="Start with clarity."
+      asideSubtitle="Set up a single pharmacy or multi-branch workspace in minutes."
+      asideContent={
+        <div className="space-y-3">
+          {[
+            {
+              title: 'Owner & Shop Identity',
+              detail: 'Create your owner login with a dedicated shop or organization email.',
+            },
+            {
+              title: 'Flexible Store Structure',
+              detail: 'Begin as a single pharmacy and expand to multiple branches anytime.',
+            },
+            {
+              title: 'Immediate Inventory Control',
+              detail: 'Track stock batches, expiry alerts, and sales forecasts from day one.',
+            },
+          ].map((item, idx) => (
+            <div
+              key={item.title}
+              className="flex items-start gap-3 rounded-2xl border border-white/12 bg-white/[0.05] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-sm"
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-teal/25 text-xs font-semibold text-teal-200">
+                {idx + 1}
+              </span>
+              <div>
+                <p className="text-sm font-medium text-white">{item.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-300">{item.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      }
       footer={
         <>
           Already have an account?{' '}
@@ -188,278 +318,331 @@ export default function RegisterPage() {
             Continue to Sign In
           </Link>
         </div>
+      ) : !mode ? (
+        <div className="space-y-3.5" role="radiogroup" aria-label="Workspace type">
+          {[
+            {
+              id: 'single_pharmacy',
+              icon: 'store',
+              title: 'Single Pharmacy',
+              desc: 'Manage inventory, batches, and alerts for one independent pharmacy.',
+            },
+            {
+              id: 'multi_store',
+              icon: 'building',
+              title: 'Multi-Store Organization',
+              desc: 'Manage multiple branches, store warehouses, and branch teams.',
+            },
+          ].map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => chooseMode(option.id)}
+              disabled={!isConfigured}
+              className="group flex w-full items-center justify-between gap-4 rounded-2xl border border-white/85 bg-white/75 p-4.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_-8px_rgba(11,31,58,0.12)] transition hover:-translate-y-0.5 hover:border-brand-teal/60 hover:bg-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_14px_28px_-8px_rgba(13,148,136,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <div className="flex items-start gap-3.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-teal/12 text-brand-teal transition group-hover:bg-brand-teal group-hover:text-white">
+                  <Icon name={option.icon} className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-brand-navy">{option.title}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{option.desc}</p>
+                </div>
+              </div>
+              <Icon
+                name="arrowRight"
+                className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-brand-teal"
+              />
+            </button>
+          ))}
+        </div>
       ) : (
-        <form onSubmit={handleSubmit} noValidate className="space-y-6">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Registration path">
-            {[
-              {
-                id: 'single_pharmacy',
-                title: 'Single Pharmacy',
-                desc: 'One pharmacy or dispensary with a primary store.',
-              },
-              {
-                id: 'multi_store',
-                title: 'Multi-Store Organization',
-                desc: 'Manage multiple branches, teams, and role permissions.',
-              },
-            ].map((option) => {
-              const selected = mode === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => {
-                    setMode(option.id);
-                    setErrors({});
-                  }}
-                  className={`rounded-xl border p-4 text-left transition ${
-                    selected
-                      ? 'border-brand-teal bg-teal-50/50 ring-2 ring-brand-teal/20'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
-                >
-                  <p className="text-sm font-semibold text-slate-900">{option.title}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">{option.desc}</p>
-                </button>
-              );
-            })}
-          </div>
-
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {serverError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+              className="rounded-xl border border-red-200 bg-red-50/90 px-3.5 py-2.5 text-sm text-red-700"
             >
               {serverError}
             </div>
           )}
 
-          <div className="space-y-4">
-            <h2 className="border-b border-slate-100 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Owner Account
-            </h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                name="owner_name"
-                label="Owner / Admin full name"
-                value={form.owner_name}
-                onChange={updateField}
-                placeholder="Dr. Ananya Sharma"
-                autoComplete="name"
-                maxLength={120}
-                required
-                disabled={submitting}
-                error={errors.owner_name}
-              />
-              <TextInput
-                name="phone"
-                type="tel"
-                label="Phone number"
-                value={form.phone}
-                onChange={updateField}
-                placeholder="+91 98765 43210"
-                autoComplete="tel"
-                maxLength={20}
-                required
-                disabled={submitting}
-                error={errors.phone}
-              />
-              <TextInput
-                name="email"
-                type="email"
-                label="Work email"
-                value={form.email}
-                onChange={updateField}
-                placeholder="owner@pharmacy.com"
-                autoComplete="email"
-                maxLength={150}
-                required
-                disabled={submitting}
-                error={errors.email}
-              />
-              <TextInput
-                name="password"
-                type="password"
-                label="Password"
-                value={form.password}
-                onChange={updateField}
-                placeholder="Min 8 chars with letter & number"
-                autoComplete="new-password"
-                maxLength={128}
-                required
-                disabled={submitting}
-                error={errors.password}
-              />
-            </div>
-          </div>
-
-          {mode === 'multi_store' && (
+          {stage === 'account' ? (
             <div className="space-y-4">
-              <h2 className="border-b border-slate-100 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Organization Details
-              </h2>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <TextInput
-                  name="organization_name"
-                  label="Organization / Business name"
-                  value={form.organization_name}
+                  name="owner_name"
+                  label="Owner full name"
+                  value={form.owner_name}
                   onChange={updateField}
-                  placeholder="MedCare Healthcare Group"
-                  maxLength={150}
+                  placeholder="Dr. Ananya Sharma"
+                  autoComplete="name"
+                  maxLength={20}
                   required
                   disabled={submitting}
-                  error={errors.organization_name}
-                />
-                <SelectInput
-                  name="org_type"
-                  label="Organization type"
-                  value={form.org_type}
-                  onChange={updateField}
-                  options={ORG_TYPES}
-                  required
-                  disabled={submitting}
+                  error={errors.owner_name}
+                  inputClassName="bg-white/90"
                 />
                 <TextInput
-                  name="contact_email"
+                  name="phone"
+                  type="tel"
+                  inputMode="tel"
+                  label="Phone number"
+                  value={form.phone}
+                  onChange={(e) => {
+                    const cleanPhone = sanitizePhoneInput(e.target.value);
+                    updateField({ target: { name: 'phone', value: cleanPhone } });
+                  }}
+                  placeholder="+91 98765 43210"
+                  autoComplete="tel"
+                  maxLength={18}
+                  required
+                  disabled={submitting}
+                  error={errors.phone}
+                  inputClassName="bg-white/90"
+                />
+                <TextInput
+                  name="email"
                   type="email"
-                  label="Billing / operations email"
-                  value={form.contact_email}
+                  label="Work email"
+                  value={form.email}
                   onChange={updateField}
-                  placeholder="Defaults to owner email"
+                  placeholder="owner@pharmacy.com"
+                  autoComplete="email"
                   maxLength={150}
+                  required
                   disabled={submitting}
-                  error={errors.contact_email}
+                  error={errors.email}
+                  inputClassName="bg-white/90"
                 />
+                <TextInput
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  label="Password"
+                  value={form.password}
+                  onChange={updateField}
+                  placeholder="Min 8 chars (letter + number)"
+                  autoComplete="new-password"
+                  maxLength={128}
+                  required
+                  disabled={submitting}
+                  error={errors.password}
+                  inputClassName="bg-white/90"
+                  endAdornment={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      disabled={submitting}
+                      className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-brand-teal"
+                    >
+                      <Icon name={showPassword ? 'eyeOff' : 'eye'} className="h-4 w-4" />
+                    </button>
+                  }
+                />
+
+                {mode === 'multi_store' && (
+                  <>
+                    <TextInput
+                      name="organization_name"
+                      label="Organization name"
+                      value={form.organization_name}
+                      onChange={updateField}
+                      placeholder="MedCare Healthcare Group"
+                      maxLength={150}
+                      required
+                      disabled={submitting}
+                      error={errors.organization_name}
+                      inputClassName="bg-white/90"
+                    />
+                    <SelectInput
+                      name="org_type"
+                      label="Organization type"
+                      value={form.org_type}
+                      onChange={updateField}
+                      options={ORG_TYPES}
+                      required
+                      disabled={submitting}
+                    />
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(null);
+                    setErrors({});
+                    setServerError('');
+                  }}
+                  disabled={submitting}
+                  aria-label="Go back"
+                  title="Go back"
+                  className="inline-flex h-10 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white/85 text-slate-700 shadow-2xs transition hover:bg-white hover:text-brand-navy focus-visible:outline-2 focus-visible:outline-brand-teal disabled:opacity-50"
+                >
+                  <Icon name="arrowLeft" className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleContinueToStore}
+                  disabled={submitting || !isConfigured}
+                  className="mc-btn-3d group inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-navy-soft disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span>
+                    {mode === 'single_pharmacy' ? 'Continue to Pharmacy Details' : 'Continue to First Branch'}
+                  </span>
+                  <Icon name="arrowRight" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TextInput
+                  name="store_name"
+                  label={mode === 'single_pharmacy' ? 'Pharmacy / Store name' : 'First branch name'}
+                  value={form.store_name}
+                  onChange={updateField}
+                  placeholder="Sunrise Community Pharmacy"
+                  maxLength={50}
+                  required
+                  disabled={submitting}
+                  error={errors.store_name}
+                  className={mode === 'single_pharmacy' ? 'sm:col-span-2' : ''}
+                  inputClassName="bg-white/90"
+                />
+
+                {mode === 'multi_store' && (
+                  <SelectInput
+                    name="store_type"
+                    label="Store type"
+                    value={form.store_type}
+                    onChange={updateField}
+                    options={STORE_TYPES}
+                    required
+                    disabled={submitting}
+                  />
+                )}
+
+                <TextInput
+                  name="address_line1"
+                  label="Street address"
+                  value={form.address_line1}
+                  onChange={updateField}
+                  placeholder="42 MG Road, Indiranagar"
+                  autoComplete="street-address"
+                  maxLength={70}
+                  required
+                  disabled={submitting}
+                  error={errors.address_line1}
+                  className="sm:col-span-2"
+                  inputClassName="bg-white/90"
+                />
+
+                <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+                  <CityInput
+                    name="city"
+                    label="City"
+                    value={form.city}
+                    onChange={updateField}
+                    onCitySelect={(match) => {
+                      setForm((prev) => ({
+                        ...prev,
+                        city: match.city,
+                        state: match.state,
+                      }));
+                      setErrors((prev) => ({ ...prev, city: '', state: '' }));
+                    }}
+                    placeholder="Start typing city..."
+                    required
+                    disabled={submitting}
+                    error={errors.city}
+                    inputClassName="bg-white/90"
+                  />
+                  <StateInput
+                    name="state"
+                    label="State"
+                    value={form.state}
+                    onChange={updateField}
+                    onStateSelect={(selectedState) => {
+                      setForm((prev) => ({ ...prev, state: selectedState }));
+                      setErrors((prev) => ({ ...prev, state: '' }));
+                    }}
+                    placeholder="Select state..."
+                    required
+                    disabled={submitting}
+                    error={errors.state}
+                    inputClassName="bg-white/90"
+                  />
+                  <TextInput
+                    name="pin_code"
+                    label="PIN code"
+                    value={form.pin_code}
+                    onChange={(e) => {
+                      const cleanPin = sanitizePinCodeInput(e.target.value);
+                      updateField({ target: { name: 'pin_code', value: cleanPin } });
+                    }}
+                    placeholder="560038"
+                    autoComplete="postal-code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    disabled={submitting}
+                    error={errors.pin_code}
+                    inputClassName="bg-white/90"
+                  />
+                </div>
+
+                <TextInput
+                  name="gstin"
+                  label="GSTIN (optional)"
+                  value={form.gstin}
+                  onChange={updateField}
+                  placeholder="15-char GSTIN"
+                  maxLength={15}
+                  disabled={submitting}
+                  error={errors.gstin}
+                  inputClassName="bg-white/90"
+                />
+
+                <TextInput
+                  name="license_number"
+                  label="License number (optional)"
+                  value={form.license_number}
+                  onChange={updateField}
+                  placeholder="DL-KA-2026-104"
+                  maxLength={80}
+                  disabled={submitting}
+                  inputClassName="bg-white/90"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServerError('');
+                    setStage('account');
+                  }}
+                  disabled={submitting}
+                  aria-label="Go back"
+                  title="Go back"
+                  className="inline-flex h-10 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white/85 text-slate-700 shadow-2xs transition hover:bg-white hover:text-brand-navy focus-visible:outline-2 focus-visible:outline-brand-teal disabled:opacity-50"
+                >
+                  <Icon name="arrowLeft" className="h-4 w-4" />
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting || !isConfigured}
+                  className="mc-btn-3d flex-1 rounded-xl bg-brand-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-navy-soft disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {submitting ? 'Creating workspace...' : 'Create Workspace'}
+                </button>
               </div>
             </div>
           )}
-
-          <div className="space-y-4">
-            <h2 className="border-b border-slate-100 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {mode === 'single_pharmacy' ? 'Pharmacy Details' : 'First Store / Branch Details'}
-            </h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                name="store_name"
-                label={mode === 'single_pharmacy' ? 'Pharmacy / Store name' : 'First store name'}
-                value={form.store_name}
-                onChange={updateField}
-                placeholder="Sunrise Community Pharmacy"
-                maxLength={150}
-                required
-                disabled={submitting}
-                error={errors.store_name}
-              />
-
-              {mode === 'multi_store' ? (
-                <SelectInput
-                  name="store_type"
-                  label="Store type"
-                  value={form.store_type}
-                  onChange={updateField}
-                  options={STORE_TYPES}
-                  required
-                  disabled={submitting}
-                />
-              ) : (
-                <TextInput
-                  name="license_number"
-                  label="Pharmacy license number"
-                  value={form.license_number}
-                  onChange={updateField}
-                  placeholder="Optional (e.g. DL-KA-2026-104)"
-                  maxLength={80}
-                  disabled={submitting}
-                />
-              )}
-
-              <TextInput
-                name="address_line1"
-                label="Street address"
-                value={form.address_line1}
-                onChange={updateField}
-                placeholder="42 MG Road, Indiranagar"
-                autoComplete="street-address"
-                maxLength={255}
-                required
-                disabled={submitting}
-                error={errors.address_line1}
-                className="sm:col-span-2"
-              />
-
-              <TextInput
-                name="city"
-                label="City"
-                value={form.city}
-                onChange={updateField}
-                placeholder="Bengaluru"
-                autoComplete="address-level2"
-                maxLength={100}
-                required
-                disabled={submitting}
-                error={errors.city}
-              />
-
-              <TextInput
-                name="state"
-                label="State"
-                value={form.state}
-                onChange={updateField}
-                placeholder="Karnataka"
-                autoComplete="address-level1"
-                maxLength={100}
-                required
-                disabled={submitting}
-                error={errors.state}
-              />
-
-              <TextInput
-                name="pin_code"
-                label="PIN code"
-                value={form.pin_code}
-                onChange={updateField}
-                placeholder="560038"
-                autoComplete="postal-code"
-                maxLength={12}
-                required
-                disabled={submitting}
-                error={errors.pin_code}
-              />
-
-              <TextInput
-                name="gstin"
-                label="GSTIN"
-                value={form.gstin}
-                onChange={updateField}
-                placeholder="Optional 15-character GSTIN"
-                maxLength={15}
-                disabled={submitting}
-                error={errors.gstin}
-              />
-
-              {mode === 'multi_store' && (
-                <TextInput
-                  name="license_number"
-                  label="Pharmacy license number"
-                  value={form.license_number}
-                  onChange={updateField}
-                  placeholder="Optional"
-                  maxLength={80}
-                  disabled={submitting}
-                />
-              )}
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting || !isConfigured}
-            className="w-full rounded-lg bg-brand-navy px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-navy/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submitting ? 'Creating workspace...' : 'Create Account & Workspace'}
-          </button>
         </form>
       )}
     </AuthShell>

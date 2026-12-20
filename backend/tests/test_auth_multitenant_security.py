@@ -332,7 +332,15 @@ class AuthMultiTenantSecurityTestCase(unittest.TestCase):
         )
         self.assertEqual(cross_res.status_code, 403)
 
-        # Add second store to Org A and invite a store-restricted Staff member
+        # Upgrade Org A explicitly to multi_store, add second store, and invite a store-restricted Staff member
+        upgrade_res = self.client.put(
+            f"/api/v1/organizations/{org_a_id}",
+            headers=self._auth_headers(token_a, org_a_id),
+            json={"registration_mode": "multi_store"},
+        )
+        self.assertEqual(upgrade_res.status_code, 200)
+        self.assertTrue(upgrade_res.get_json()["data"]["is_multi_store"])
+
         s2_res = self.client.post(
             "/api/v1/stores",
             headers=self._auth_headers(token_a, org_a_id),
@@ -655,6 +663,159 @@ class AuthMultiTenantSecurityTestCase(unittest.TestCase):
         finally:
             self.app.config["FORCE_READ_CACHE_IN_TESTS"] = False
             read_cache.clear()
+
+    def test_10_unique_emails_across_single_shop_orgs_and_stores(self):
+        uid_1 = uuid.uuid4()
+        uid_2 = uuid.uuid4()
+        token_1 = self._mint_jwt(uid_1, "owner1@medicycle.test", full_name="Owner One")
+        token_2 = self._mint_jwt(uid_2, "owner2@medicycle.test", full_name="Owner Two")
+
+        # Register single shop with mixed-case email -> stored lowercase & unique
+        reg_1 = self.client.post(
+            "/api/v1/onboarding/register",
+            headers=self._auth_headers(token_1),
+            json={
+                "registration_mode": "single_pharmacy",
+                "owner_name": "Owner One",
+                "phone": "+91 98111 11111",
+                "contact_email": "UniqueShop@Pharmacy.COM",
+                "store_name": "Unique Medico Shop",
+                "address_line1": "10 Main Rd",
+                "city": "Pune",
+                "state": "Maharashtra",
+                "pin_code": "411001",
+            },
+        )
+        self.assertEqual(reg_1.status_code, 201)
+        org_1 = reg_1.get_json()["data"]["organizations"][0]
+        self.assertEqual(org_1["email"], "uniqueshop@pharmacy.com")
+        self.assertEqual(org_1["stores"][0]["email"], "uniqueshop@pharmacy.com")
+        self.assertTrue(org_1["is_single_pharmacy"])
+        self.assertFalse(org_1["is_multi_store"])
+
+        # Another user cannot reuse the single shop email (case-insensitive)
+        dup_single = self.client.post(
+            "/api/v1/onboarding/register",
+            headers=self._auth_headers(token_2),
+            json={
+                "registration_mode": "single_pharmacy",
+                "owner_name": "Owner Two",
+                "phone": "+91 98222 22222",
+                "contact_email": "uniqueshop@pharmacy.com",
+                "store_name": "Copycat Pharmacy",
+                "address_line1": "20 Main Rd",
+                "city": "Pune",
+                "state": "Maharashtra",
+                "pin_code": "411002",
+            },
+        )
+        self.assertEqual(dup_single.status_code, 409)
+
+        # Register user 2 cleanly as multi-store org with separate HQ & Branch 1 emails
+        reg_2 = self.client.post(
+            "/api/v1/onboarding/register",
+            headers=self._auth_headers(token_2),
+            json={
+                "registration_mode": "multi_store",
+                "owner_name": "Owner Two",
+                "phone": "+91 98222 22222",
+                "contact_email": "HQ@MultiChain.com",
+                "organization_name": "MultiChain Healthcare",
+                "store": {
+                    "store_name": "MultiChain Branch 1",
+                    "store_email": "Branch1@MultiChain.com",
+                    "address_line1": "25 Chain Rd",
+                    "city": "Mumbai",
+                    "state": "Maharashtra",
+                    "pin_code": "400001",
+                },
+            },
+        )
+        self.assertEqual(reg_2.status_code, 201)
+        org_2 = reg_2.get_json()["data"]["organizations"][0]
+        self.assertEqual(org_2["email"], "hq@multichain.com")
+        self.assertEqual(org_2["stores"][0]["email"], "branch1@multichain.com")
+        self.assertTrue(org_2["is_multi_store"])
+
+        # Duplicate store email in same org (or across orgs) is rejected (409)
+        dup_branch = self.client.post(
+            "/api/v1/stores",
+            headers=self._auth_headers(token_2, org_2["id"]),
+            json={
+                "name": "MultiChain Branch 2",
+                "email": "BRANCH1@multichain.com",
+                "address_line1": "30 Chain Rd",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pin_code": "400002",
+            },
+        )
+        self.assertEqual(dup_branch.status_code, 409)
+        self.assertEqual(dup_branch.get_json()["code"], "STORE_EMAIL_ALREADY_EXISTS")
+
+        # Duplicate organization email on PUT /organizations/<id> is rejected (409)
+        dup_org_update = self.client.put(
+            f"/api/v1/organizations/{org_2['id']}",
+            headers=self._auth_headers(token_2, org_2["id"]),
+            json={"email": "UNIQUESHOP@PHARMACY.COM"},
+        )
+        self.assertEqual(dup_org_update.status_code, 409)
+        self.assertEqual(dup_org_update.get_json()["code"], "ORG_EMAIL_ALREADY_EXISTS")
+
+    def test_11_single_pharmacy_vs_multi_store_boundaries(self):
+        uid = uuid.uuid4()
+        token, reg_res = self._register_single_pharmacy(uid, "solo@shop.com", "Solo Shop")
+        org = reg_res.get_json()["data"]["organizations"][0]
+        org_id = org["id"]
+        self.assertTrue(org["is_single_pharmacy"])
+
+        # Single shop cannot add extra branch without upgrading to multi_store
+        blocked = self.client.post(
+            "/api/v1/stores",
+            headers=self._auth_headers(token, org_id),
+            json={
+                "name": "Unauthorized Branch 2",
+                "address_line1": "11 Side St",
+                "city": "Delhi",
+                "state": "Delhi",
+                "pin_code": "110001",
+            },
+        )
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(blocked.get_json()["code"], "SINGLE_PHARMACY_LIMIT")
+
+        # Upgrade to multi_store
+        up = self.client.put(
+            f"/api/v1/organizations/{org_id}",
+            headers=self._auth_headers(token, org_id),
+            json={"registration_mode": "multi_store"},
+        )
+        self.assertEqual(up.status_code, 200)
+        self.assertTrue(up.get_json()["data"]["is_multi_store"])
+
+        # Now adding Branch 2 succeeds
+        allowed = self.client.post(
+            "/api/v1/stores",
+            headers=self._auth_headers(token, org_id),
+            json={
+                "name": "Authorized Branch 2",
+                "email": "branch2@solo.com",
+                "address_line1": "12 Side St",
+                "city": "Delhi",
+                "state": "Delhi",
+                "pin_code": "110002",
+            },
+        )
+        self.assertEqual(allowed.status_code, 201)
+
+        # Downgrading back to single_pharmacy while 2 active branches exist is blocked (409)
+        downgrade = self.client.put(
+            f"/api/v1/organizations/{org_id}",
+            headers=self._auth_headers(token, org_id),
+            json={"registration_mode": "single_pharmacy"},
+        )
+        self.assertEqual(downgrade.status_code, 409)
+        self.assertEqual(downgrade.get_json()["code"], "MULTI_STORE_HAS_BRANCHES")
 
 
 if __name__ == "__main__":

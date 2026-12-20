@@ -174,7 +174,7 @@ export async function apiRequest(path, options = {}) {
         throw err;
       }
       throw new ApiError(
-        'Unable to reach the MediCycle server. Check your connection and try again.',
+        'Unable to reach the Pill Safe server. Check your connection and try again.',
         { status: 0, code: 'NETWORK_ERROR' }
       );
     }

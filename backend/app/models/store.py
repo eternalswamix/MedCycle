@@ -30,7 +30,7 @@ class Store(db.Model):
         server_default=text("'retail_pharmacy'"),
     )
     phone = db.Column(db.String(30), nullable=True)
-    email = db.Column(db.String(150), nullable=True)
+    email = db.Column(db.String(150), unique=True, index=True, nullable=True)
     address_line1 = db.Column(db.String(255), nullable=False, server_default=text("''"))
     address_line2 = db.Column(db.String(255), nullable=True)
     city = db.Column(db.String(100), nullable=False, server_default=text("''"))

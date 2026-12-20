@@ -27,7 +27,7 @@ class Organization(db.Model):
         server_default=text("'single_pharmacy'"),
     )
     phone = db.Column(db.String(30), nullable=True)
-    email = db.Column(db.String(150), nullable=True)
+    email = db.Column(db.String(150), unique=True, index=True, nullable=True)
     address_line1 = db.Column(db.String(255), nullable=True)
     address_line2 = db.Column(db.String(255), nullable=True)
     city = db.Column(db.String(100), nullable=True)
@@ -49,3 +49,13 @@ class Organization(db.Model):
         db.DateTime(timezone=True),
         server_default=text("NOW()"),
     )
+
+    @property
+    def is_multi_store(self) -> bool:
+        """Return True when this organization operates in multi-store mode."""
+        return self.registration_mode == "multi_store"
+
+    @property
+    def is_single_pharmacy(self) -> bool:
+        """Return True when this workspace operates as a single-shop pharmacy."""
+        return self.registration_mode == "single_pharmacy"

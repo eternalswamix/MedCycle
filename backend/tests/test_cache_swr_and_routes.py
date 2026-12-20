@@ -101,6 +101,7 @@ class TestCachedTenantGetRoutes(unittest.TestCase):
                 id=self.org_id,
                 name="FastCare Pharmacy",
                 org_type="pharmacy",
+                registration_mode="multi_store",
             ))
             db.session.add(Store(
                 id=self.store_id,

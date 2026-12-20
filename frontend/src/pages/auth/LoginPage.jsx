@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import AuthShell from '../../components/auth/AuthShell.jsx';
 import { TextInput, validateEmail, validateRequired } from '../../components/forms/index.js';
+import Icon from '../../components/ui/Icon.jsx';
 import NoticeBanner from '../../components/ui/NoticeBanner.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
 
@@ -22,11 +23,13 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const from = location.state?.from?.pathname || '/dashboard';
+  const displayedError = serverError || authError || urlError;
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -43,7 +46,7 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      await signIn({ email, password });
+      await signIn({ email: email.trim().toLowerCase(), password });
       navigate(from, { replace: true });
     } catch (err) {
       setServerError(err.message || 'Unable to sign in. Verify your credentials.');
@@ -54,19 +57,59 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      title="Sign in to MediCycle AI"
-      subtitle="Access your pharmacy inventory, batch risk alerts, and demand forecasts."
+      split
+      title="Sign in"
+      subtitle="Enter your credentials to open Pill Safe."
+      asideTitle="Precision pharmacy inventory."
+      asideSubtitle="Clear visibility across stock batches, expiries, and branches."
+      asideContent={
+        <div className="space-y-3">
+          {[
+            {
+              icon: 'batches',
+              title: 'Expiry & Batch Control',
+              detail: 'Spot nearing-expiry stock early and rotate batches cleanly.',
+            },
+            {
+              icon: 'forecast',
+              title: 'Smart Demand Outlook',
+              detail: 'Understand daily dispensing pace before stockouts happen.',
+            },
+            {
+              icon: 'store',
+              title: 'Unified Store Access',
+              detail: 'Manage a single pharmacy or coordinate branches effortlessly.',
+            },
+          ].map((item) => (
+            <div
+              key={item.title}
+              className="flex items-start gap-3 rounded-2xl border border-white/12 bg-white/[0.05] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-sm"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-teal/20 text-teal-200">
+                <Icon name={item.icon} className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-sm font-medium text-white">{item.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-300">{item.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      }
       footer={
         <>
-          New to MediCycle AI?{' '}
-          <Link to="/register" className="font-semibold text-brand-teal hover:underline">
-            Create an account
+          New to Pill Safe?{' '}
+          <Link
+            to="/register"
+            className="font-semibold text-brand-teal transition hover:text-teal-700 hover:underline"
+          >
+            Create workspace
           </Link>
         </>
       }
     >
       {!isConfigured && (
-        <NoticeBanner variant="warning" title="Configuration required" className="mb-4">
+        <NoticeBanner variant="warning" title="Configuration required" className="mb-5">
           {configError || (
             <>
               Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in{' '}
@@ -76,12 +119,13 @@ export default function LoginPage() {
         </NoticeBanner>
       )}
 
-      {(serverError || authError || urlError) && (
+      {displayedError && (
         <div
           role="alert"
-          className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+          className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/90 px-3.5 py-3 text-sm text-red-700"
         >
-          {serverError || authError || urlError}
+          <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+          <span>{displayedError}</span>
         </div>
       )}
 
@@ -94,37 +138,49 @@ export default function LoginPage() {
           onChange={(e) => {
             setEmail(e.target.value);
             setFieldErrors((prev) => ({ ...prev, email: '' }));
+            setServerError('');
           }}
-          placeholder="pharmacist@clinic.com"
+          placeholder="you@pharmacy.com"
           autoComplete="email"
           required
           disabled={submitting || !isConfigured}
           error={fieldErrors.email}
+          inputClassName="bg-white/90 py-2.5"
         />
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="sr-only">Password</span>
-          </div>
           <TextInput
             name="password"
-            type="password"
+            type={showPassword ? 'text' : 'password'}
             label="Password"
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);
               setFieldErrors((prev) => ({ ...prev, password: '' }));
+              setServerError('');
             }}
             placeholder="Enter your password"
             autoComplete="current-password"
             required
             disabled={submitting || !isConfigured}
             error={fieldErrors.password}
+            inputClassName="bg-white/90 py-2.5"
+            endAdornment={
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                disabled={submitting || !isConfigured}
+                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-brand-teal disabled:opacity-40"
+              >
+                <Icon name={showPassword ? 'eyeOff' : 'eye'} className="h-4 w-4" />
+              </button>
+            }
           />
-          <div className="text-right">
+          <div className="flex items-center justify-end">
             <Link
               to="/forgot-password"
-              className="text-xs font-medium text-brand-teal hover:underline"
+              className="text-xs font-medium text-brand-teal transition hover:text-teal-700 hover:underline"
             >
               Forgot password?
             </Link>
@@ -134,9 +190,25 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={submitting || !isConfigured}
-          className="w-full rounded-lg bg-brand-navy px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-navy/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal disabled:cursor-not-allowed disabled:opacity-50"
+          className="mc-btn-3d group inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-navy px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-navy-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {submitting ? 'Signing in...' : 'Sign in'}
+          {submitting ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
+              />
+              <span>Signing in...</span>
+            </>
+          ) : (
+            <>
+              <span>Sign in</span>
+              <Icon
+                name="arrowRight"
+                className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+              />
+            </>
+          )}
         </button>
       </form>
     </AuthShell>

@@ -21,7 +21,7 @@ const ROLE_OPTIONS = [
 ];
 
 export default function TeamManagementPage() {
-  const { organization, stores, role: myRole, can } = useOrganization();
+  const { organization, stores, isMultiStore, role: myRole, can } = useOrganization();
   const canManage = can('team.manage');
 
   const orgId = organization?.id;
@@ -381,23 +381,31 @@ export default function TeamManagementPage() {
                 options={assignableRoles}
                 disabled={inviting}
               />
-              <label className="flex items-center gap-2 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={inviteForm.all_stores_access}
-                  onChange={(e) => setInviteForm((p) => ({ ...p, all_stores_access: e.target.checked }))}
-                />
-                Grant access to all organization stores
-              </label>
-              {!inviteForm.all_stores_access && stores.length > 0 && (
-                <SelectInput
-                  name="store_id"
-                  label="Assigned store"
-                  value={inviteForm.store_id || stores[0]?.id}
-                  onChange={(e) => setInviteForm((p) => ({ ...p, store_id: e.target.value }))}
-                  options={stores.map((s) => ({ value: s.id, label: s.name }))}
-                  disabled={inviting}
-                />
+              {isMultiStore ? (
+                <>
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={inviteForm.all_stores_access}
+                      onChange={(e) => setInviteForm((p) => ({ ...p, all_stores_access: e.target.checked }))}
+                    />
+                    Grant access to all organization stores
+                  </label>
+                  {!inviteForm.all_stores_access && stores.length > 0 && (
+                    <SelectInput
+                      name="store_id"
+                      label="Assigned store"
+                      value={inviteForm.store_id || stores[0]?.id}
+                      onChange={(e) => setInviteForm((p) => ({ ...p, store_id: e.target.value }))}
+                      options={stores.map((s) => ({ value: s.id, label: s.name }))}
+                      disabled={inviting}
+                    />
+                  )}
+                </>
+              ) : (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Single Pharmacy mode: invited team member will automatically access your pharmacy store.
+                </p>
               )}
               <div className="flex justify-end gap-2.5 pt-2">
                 <button type="button" onClick={() => setInviteOpen(false)} disabled={inviting} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">Cancel</button>

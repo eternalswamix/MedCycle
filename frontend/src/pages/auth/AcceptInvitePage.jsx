@@ -44,7 +44,7 @@ export default function AcceptInvitePage() {
   }, [isAuthenticated, token, navigate, refreshWorkspace]);
 
   return (
-    <AuthShell title="Team Invitation" subtitle="Join an organization on MediCycle AI.">
+    <AuthShell title="Team Invitation" subtitle="Join an organization on Pill Safe.">
       {!token ? (
         <p className="text-sm text-red-600">No invitation token was provided in the link.</p>
       ) : !isAuthenticated ? (

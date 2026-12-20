@@ -1,4 +1,4 @@
-# MediCycle AI
+# Pill Safe
 
 Multi-tenant pharmacy inventory, FEFO batch tracking, expiry risk intelligence, and demand forecasting platform.
 

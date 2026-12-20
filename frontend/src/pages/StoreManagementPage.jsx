@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  CityInput,
   SelectInput,
+  StateInput,
   TextInput,
+  sanitizePhoneInput,
+  sanitizePinCodeInput,
+  validateAddress,
+  validateCity,
   validateEmail,
   validateGstin,
   validatePhone,
   validatePinCode,
-  validateRequired,
+  validateState,
+  validateStoreName,
 } from '../components/forms/index.js';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
@@ -126,11 +133,11 @@ export default function StoreManagementPage() {
     if (saving) return;
 
     const nextErr = {
-      name: validateRequired(form.name, 'Store name'),
-      address_line1: validateRequired(form.address_line1, 'Address'),
-      city: validateRequired(form.city, 'City'),
-      state: validateRequired(form.state, 'State'),
-      pin_code: validatePinCode(form.pin_code),
+      name: validateStoreName(form.name, 'Store name'),
+      address_line1: validateAddress(form.address_line1, 'Street address'),
+      city: validateCity(form.city, { state: form.state }),
+      state: validateState(form.state),
+      pin_code: validatePinCode(form.pin_code, { state: form.state }),
       phone: validatePhone(form.phone, { required: false }),
       email: validateEmail(form.email, { required: false }),
       gstin: validateGstin(form.gstin),
@@ -146,7 +153,7 @@ export default function StoreManagementPage() {
         name: form.name.trim(),
         store_code: form.store_code.trim() || null,
         phone: form.phone.trim() || null,
-        email: form.email.trim() || null,
+        email: form.email.trim().toLowerCase() || null,
         address_line1: form.address_line1.trim(),
         city: form.city.trim(),
         state: form.state.trim(),
@@ -200,21 +207,56 @@ export default function StoreManagementPage() {
     }
   }
 
+  async function handleUpgradeToMultiStore() {
+    if (!organization?.id || saving) return;
+    setError('');
+    setSaving(true);
+    try {
+      await apiRequest(`/organizations/${organization.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ registration_mode: 'multi_store' }),
+      });
+      await refreshWorkspace();
+      setBanner('Upgraded workspace to Multi-Store Organization. You can now add branches.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const isMultiStore = organization?.registration_mode === 'multi_store';
+
   return (
     <>
       <PageHeader
-        title="Store Management"
-        description={`Manage pharmacies, branches, and warehouses for ${organization?.name}.`}
+        title={isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
+        description={
+          isMultiStore
+            ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
+            : `Operating in Single Pharmacy mode for ${organization?.name} (1 unique shop email).`
+        }
         actions={
           canManage && (
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
-            >
-              <Icon name="plus" className="h-4 w-4" />
-              Add Store
-            </button>
+            isMultiStore || stores.length === 0 ? (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
+              >
+                <Icon name="plus" className="h-4 w-4" />
+                Add Branch Store
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleUpgradeToMultiStore}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand-teal bg-teal-50 px-3.5 py-2 text-xs font-semibold text-brand-teal shadow-2xs hover:bg-teal-100 disabled:opacity-50"
+              >
+                Upgrade to Multi-Store
+              </button>
+            )
           )
         }
       />
@@ -285,6 +327,7 @@ export default function StoreManagementPage() {
 
                 <div className="mt-4 space-y-1 text-xs text-slate-600">
                   <p>{[item.address_line1, item.city, item.state, item.pin_code].filter(Boolean).join(', ') || 'No address recorded'}</p>
+                  {item.email && <p>Email: {item.email}</p>}
                   {item.phone && <p>Phone: {item.phone}</p>}
                   {item.license_number && <p>License: {item.license_number}</p>}
                 </div>
@@ -330,14 +373,60 @@ export default function StoreManagementPage() {
               </div>
             )}
             <form onSubmit={handleSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
-              <TextInput name="name" label="Store / branch name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} required disabled={saving} error={errors.name} />
+              <TextInput name="name" label="Store / branch name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} maxLength={50} required disabled={saving} error={errors.name} />
               <SelectInput name="store_type" label="Store type" value={form.store_type} onChange={(e) => setForm((p) => ({ ...p, store_type: e.target.value }))} options={STORE_TYPES} disabled={saving} />
               <TextInput name="store_code" label="Store code (optional)" value={form.store_code} onChange={(e) => setForm((p) => ({ ...p, store_code: e.target.value }))} placeholder="BLR-02" maxLength={40} disabled={saving} />
-              <TextInput name="phone" label="Phone" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} disabled={saving} error={errors.phone} />
-              <TextInput name="address_line1" label="Street address" value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} required disabled={saving} error={errors.address_line1} className="sm:col-span-2" />
-              <TextInput name="city" label="City" value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} required disabled={saving} error={errors.city} />
-              <TextInput name="state" label="State" value={form.state} onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))} required disabled={saving} error={errors.state} />
-              <TextInput name="pin_code" label="PIN code" value={form.pin_code} onChange={(e) => setForm((p) => ({ ...p, pin_code: e.target.value }))} required disabled={saving} error={errors.pin_code} />
+              <TextInput name="phone" type="tel" inputMode="tel" label="Phone" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: sanitizePhoneInput(e.target.value) }))} maxLength={18} disabled={saving} error={errors.phone} />
+              <TextInput name="email" type="email" label="Unique store / shop email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="branch@pharmacy.com" maxLength={150} disabled={saving} error={errors.email} className="sm:col-span-2" />
+              <TextInput name="address_line1" label="Street address" value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} maxLength={70} required disabled={saving} error={errors.address_line1} className="sm:col-span-2" />
+              <CityInput
+                name="city"
+                label="City"
+                value={form.city}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, city: e.target.value }));
+                  setErrors((p) => ({ ...p, city: '' }));
+                }}
+                onCitySelect={(match) => {
+                  setForm((p) => ({ ...p, city: match.city, state: match.state }));
+                  setErrors((p) => ({ ...p, city: '', state: '' }));
+                }}
+                required
+                disabled={saving}
+                error={errors.city}
+              />
+              <StateInput
+                name="state"
+                label="State"
+                value={form.state}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, state: e.target.value }));
+                  setErrors((p) => ({ ...p, state: '' }));
+                }}
+                onStateSelect={(selectedState) => {
+                  setForm((p) => ({ ...p, state: selectedState }));
+                  setErrors((p) => ({ ...p, state: '' }));
+                }}
+                required
+                disabled={saving}
+                error={errors.state}
+              />
+              <TextInput
+                name="pin_code"
+                label="PIN code"
+                value={form.pin_code}
+                onChange={(e) => {
+                  const cleanPin = sanitizePinCodeInput(e.target.value);
+                  setForm((p) => ({ ...p, pin_code: cleanPin }));
+                  setErrors((p) => ({ ...p, pin_code: '' }));
+                }}
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="6-digit PIN"
+                required
+                disabled={saving}
+                error={errors.pin_code}
+              />
               <TextInput name="gstin" label="GSTIN (optional)" value={form.gstin} onChange={(e) => setForm((p) => ({ ...p, gstin: e.target.value }))} maxLength={15} disabled={saving} error={errors.gstin} />
               <TextInput name="license_number" label="License number (optional)" value={form.license_number} onChange={(e) => setForm((p) => ({ ...p, license_number: e.target.value }))} maxLength={80} disabled={saving} className="sm:col-span-2" />
               <div className="flex justify-end gap-2.5 pt-2 sm:col-span-2">

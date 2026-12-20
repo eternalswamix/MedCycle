@@ -7,13 +7,13 @@ import {
 } from './components/auth/RouteGuards.jsx';
 import Layout from './components/layout/Layout.jsx';
 import { PageSkeleton } from './components/ui/Skeleton.jsx';
+import LoginPage from './pages/auth/LoginPage.jsx';
+import RegisterPage from './pages/auth/RegisterPage.jsx';
 import { ROUTE_IMPORTERS } from './routes/prefetch.js';
 
 const AcceptInvitePage = lazy(() => import('./pages/auth/AcceptInvitePage.jsx'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage.jsx'));
-const LoginPage = lazy(() => import('./pages/auth/LoginPage.jsx'));
 const OnboardingPage = lazy(() => import('./pages/auth/OnboardingPage.jsx'));
-const RegisterPage = lazy(() => import('./pages/auth/RegisterPage.jsx'));
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage.jsx'));
 
 const DashboardPage = lazy(ROUTE_IMPORTERS['/dashboard']);
@@ -39,22 +39,8 @@ export default function App() {
   return (
     <Routes>
       <Route element={<PublicOnlyRoute />}>
-        <Route
-          path="/login"
-          element={
-            <Suspense fallback={<AuthFallback />}>
-              <LoginPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            <Suspense fallback={<AuthFallback />}>
-              <RegisterPage />
-            </Suspense>
-          }
-        />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
         <Route
           path="/forgot-password"
           element={
