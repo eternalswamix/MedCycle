@@ -4,12 +4,13 @@ Uses an isolated SQLite in-memory database and synthetic test data only.
 Never touches the production Supabase PostgreSQL database.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import math
 import unittest
 import uuid
 
+import jwt
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.elements import TextClause
 
@@ -20,6 +21,8 @@ from app.models import (
     InventoryBatch,
     Medicine,
     Organization,
+    OrganizationMember,
+    Profile,
     SalesRecord,
 )
 from app.services.forecast_engine import (
@@ -37,11 +40,15 @@ def _compile_text_for_sqlite(element, compiler, **kw):
 
 class ForecastEngineAndAPITestCase(unittest.TestCase):
     def setUp(self):
+        self.jwt_secret = "test-only-hs256-jwt-secret-key-32-bytes"
         self.app = create_app(
             {
                 "TESTING": True,
                 "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
                 "SQLALCHEMY_ENGINE_OPTIONS": {},
+                "SUPABASE_JWT_SECRET": self.jwt_secret,
+                "SUPABASE_URL": "https://test.supabase.co",
+                "RATELIMIT_ENABLED": False,
             }
         )
         self.client = self.app.test_client()
@@ -52,6 +59,13 @@ class ForecastEngineAndAPITestCase(unittest.TestCase):
         db.create_all()
 
         self.today = date.today()
+
+        self.user_profile = Profile(
+            id=uuid.uuid4(),
+            full_name="Test Owner",
+            email="owner@medicycle.test",
+        )
+        db.session.add(self.user_profile)
 
         self.org_a = Organization(
             name="Sunrise Test Pharmacy",
@@ -65,6 +79,23 @@ class ForecastEngineAndAPITestCase(unittest.TestCase):
         )
         db.session.add_all([self.org_a, self.org_b])
         db.session.flush()
+
+        db.session.add_all([
+            OrganizationMember(
+                organization_id=self.org_a.id,
+                user_id=self.user_profile.id,
+                role="owner",
+                all_stores_access=True,
+                status="active",
+            ),
+            OrganizationMember(
+                organization_id=self.org_b.id,
+                user_id=self.user_profile.id,
+                role="owner",
+                all_stores_access=True,
+                status="active",
+            ),
+        ])
 
         self.med_a1 = Medicine(
             organization_id=self.org_a.id,
@@ -104,8 +135,24 @@ class ForecastEngineAndAPITestCase(unittest.TestCase):
         db.drop_all()
         self.ctx.pop()
 
+    def _auth_headers(self):
+        now = datetime.now(timezone.utc)
+        token = jwt.encode(
+            {
+                "sub": str(self.user_profile.id),
+                "email": self.user_profile.email,
+                "aud": "authenticated",
+                "iss": "https://test.supabase.co/auth/v1",
+                "iat": int(now.timestamp()),
+                "exp": int((now + timedelta(hours=1)).timestamp()),
+            },
+            self.jwt_secret,
+            algorithm="HS256",
+        )
+        return {"Authorization": f"Bearer {token}"}
+
     def _headers(self, org_id):
-        return {"X-Organization-Id": str(org_id)}
+        return {**self._auth_headers(), "X-Organization-Id": str(org_id)}
 
     def _add_sale(
         self,
@@ -398,19 +445,36 @@ class ForecastEngineAndAPITestCase(unittest.TestCase):
         self.assertEqual(res_b_get.status_code, 404)
 
     def test_07_invalid_medicine_ids_headers_and_params(self):
-        # Missing/invalid organization header
+        # Unauthenticated requests must be rejected with 401
         self.assertEqual(
             self.client.post("/api/v1/forecast/generate", json={}).status_code,
-            400,
+            401,
         )
         self.assertEqual(
             self.client.get(f"/api/v1/forecast/{self.med_a1.id}").status_code,
+            401,
+        )
+
+        # Missing/invalid organization header (authenticated)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/forecast/generate",
+                headers=self._auth_headers(),
+                json={},
+            ).status_code,
             400,
         )
         self.assertEqual(
             self.client.get(
                 f"/api/v1/forecast/{self.med_a1.id}",
-                headers={"X-Organization-Id": "not-a-uuid"},
+                headers=self._auth_headers(),
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/forecast/{self.med_a1.id}",
+                headers={**self._auth_headers(), "X-Organization-Id": "not-a-uuid"},
             ).status_code,
             400,
         )

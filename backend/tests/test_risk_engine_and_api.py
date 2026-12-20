@@ -4,13 +4,14 @@ Uses an isolated SQLite in-memory database and synthetic test data only.
 Never touches the production Supabase PostgreSQL database.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import uuid
 
+import jwt
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.elements import TextClause
 
@@ -20,6 +21,8 @@ from app.models import (
     InventoryBatch,
     Medicine,
     Organization,
+    OrganizationMember,
+    Profile,
     RiskAlert,
     SalesRecord,
 )
@@ -35,11 +38,15 @@ def _compile_text_for_sqlite(element, compiler, **kw):
 
 class RiskEngineAndAPITestCase(unittest.TestCase):
     def setUp(self):
+        self.jwt_secret = "test-only-hs256-jwt-secret-key-32-bytes"
         self.app = create_app(
             {
                 "TESTING": True,
                 "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
                 "SQLALCHEMY_ENGINE_OPTIONS": {},
+                "SUPABASE_JWT_SECRET": self.jwt_secret,
+                "SUPABASE_URL": "https://test.supabase.co",
+                "RATELIMIT_ENABLED": False,
             }
         )
         self.client = self.app.test_client()
@@ -50,6 +57,13 @@ class RiskEngineAndAPITestCase(unittest.TestCase):
         db.create_all()
 
         self.today = date.today()
+
+        self.user_profile = Profile(
+            id=uuid.uuid4(),
+            full_name="Test Owner",
+            email="owner@medicycle.test",
+        )
+        db.session.add(self.user_profile)
 
         self.org_a = Organization(
             name="Apollo Test Pharmacy",
@@ -63,6 +77,23 @@ class RiskEngineAndAPITestCase(unittest.TestCase):
         )
         db.session.add_all([self.org_a, self.org_b])
         db.session.flush()
+
+        db.session.add_all([
+            OrganizationMember(
+                organization_id=self.org_a.id,
+                user_id=self.user_profile.id,
+                role="owner",
+                all_stores_access=True,
+                status="active",
+            ),
+            OrganizationMember(
+                organization_id=self.org_b.id,
+                user_id=self.user_profile.id,
+                role="owner",
+                all_stores_access=True,
+                status="active",
+            ),
+        ])
 
         self.med_a = Medicine(
             organization_id=self.org_a.id,
@@ -88,8 +119,24 @@ class RiskEngineAndAPITestCase(unittest.TestCase):
         db.drop_all()
         self.ctx.pop()
 
+    def _auth_headers(self):
+        now = datetime.now(timezone.utc)
+        token = jwt.encode(
+            {
+                "sub": str(self.user_profile.id),
+                "email": self.user_profile.email,
+                "aud": "authenticated",
+                "iss": "https://test.supabase.co/auth/v1",
+                "iat": int(now.timestamp()),
+                "exp": int((now + timedelta(hours=1)).timestamp()),
+            },
+            self.jwt_secret,
+            algorithm="HS256",
+        )
+        return {"Authorization": f"Bearer {token}"}
+
     def _headers(self, org_id):
-        return {"X-Organization-Id": str(org_id)}
+        return {**self._auth_headers(), "X-Organization-Id": str(org_id)}
 
     def _add_sales(
         self,
@@ -398,18 +445,25 @@ class RiskEngineAndAPITestCase(unittest.TestCase):
             ("POST", "/api/v1/risk/analyze"),
         ]
         for method, path in endpoints:
-            res_missing = self.client.open(path, method=method)
+            res_unauth = self.client.open(path, method=method)
+            self.assertEqual(res_unauth.status_code, 401, f"{method} {path}")
+
+            res_missing = self.client.open(
+                path, method=method, headers=self._auth_headers()
+            )
             self.assertEqual(res_missing.status_code, 400, f"{method} {path}")
 
             res_bad_uuid = self.client.open(
-                path, method=method, headers={"X-Organization-Id": "not-a-uuid"}
+                path,
+                method=method,
+                headers={**self._auth_headers(), "X-Organization-Id": "not-a-uuid"},
             )
             self.assertEqual(res_bad_uuid.status_code, 400, f"{method} {path}")
 
             res_unknown_org = self.client.open(
                 path,
                 method=method,
-                headers={"X-Organization-Id": str(uuid.uuid4())},
+                headers={**self._auth_headers(), "X-Organization-Id": str(uuid.uuid4())},
             )
             self.assertEqual(res_unknown_org.status_code, 404, f"{method} {path}")
 
@@ -804,14 +858,16 @@ class RiskEngineAndAPITestCase(unittest.TestCase):
         # Missing / invalid organization header
         self.assertEqual(
             self.client.put(
-                f"/api/v1/batches/{batch_a.id}", json={"quantity_remaining": 10}
+                f"/api/v1/batches/{batch_a.id}",
+                headers=self._auth_headers(),
+                json={"quantity_remaining": 10},
             ).status_code,
             400,
         )
         self.assertEqual(
             self.client.put(
                 f"/api/v1/batches/{batch_a.id}",
-                headers={"X-Organization-Id": "bad-uuid"},
+                headers={**self._auth_headers(), "X-Organization-Id": "bad-uuid"},
                 json={"quantity_remaining": 10},
             ).status_code,
             400,
