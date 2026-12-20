@@ -16,9 +16,10 @@ class InventoryBatch(db.Model):
     __table_args__ = (
         UniqueConstraint(
             "organization_id",
+            "store_id",
             "medicine_id",
             "batch_number",
-            name="uq_inventory_batch"
+            name="uq_inventory_batch_store"
         ),
         CheckConstraint(
             "quantity_received > 0",
@@ -49,6 +50,13 @@ class InventoryBatch(db.Model):
         db.Uuid,
         db.ForeignKey("organizations.id", ondelete="CASCADE"),
         nullable=False,
+        index=True
+    )
+
+    store_id = db.Column(
+        db.Uuid,
+        db.ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
         index=True
     )
 

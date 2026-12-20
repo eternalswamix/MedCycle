@@ -24,6 +24,13 @@ class Medicine(db.Model):
         index=True
     )
 
+    store_id = db.Column(
+        db.Uuid,
+        db.ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True
+    )
+
     name = db.Column(db.String(150), nullable=False)
     generic_name = db.Column(db.String(150))
     dosage_form = db.Column(db.String(50), nullable=False)
