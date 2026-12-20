@@ -6,6 +6,7 @@ import {
   validatePhone,
   validateRequired,
 } from '../components/forms/index.js';
+import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import Panel from '../components/ui/Panel.jsx';
 import { useAuth } from '../hooks/useAuth.js';
@@ -124,7 +125,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
 }
 
 export default function ProfilePage() {
-  const { profile, authUser, organizations, authError, refreshWorkspace, updatePassword } = useAuth();
+  const { profile, authUser, organizations, authError, refreshWorkspace, updatePassword, signOut } = useAuth();
   const { organization, store, role } = useOrganization();
 
   const resolvedProfile = profile || (authUser ? {
@@ -216,7 +217,19 @@ export default function ProfilePage() {
         </Panel>
 
         <div className="space-y-6">
-          <Panel title="Active Session & Access">
+          <Panel
+            title="Active Session & Access"
+            action={
+              <button
+                type="button"
+                onClick={signOut}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+              >
+                <Icon name="logout" className="h-3.5 w-3.5" />
+                <span>Sign out</span>
+              </button>
+            }
+          >
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <dt className="text-slate-500">Current organization</dt>

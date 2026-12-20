@@ -6,28 +6,52 @@ import { ALL_NAV_ITEMS } from '../../config/navigation.js';
 import { useAuth } from '../../hooks/useAuth.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
 
-export default function Header({ isMenuOpen, onMenuClick, onOpenCommand }) {
+function SidebarToggleButton({ sidebarSide, isDesktopOpen, isMobileOpen, onToggleSidebar }) {
+  const sidebarIcon = sidebarSide === 'right' ? 'panelRight' : 'panelLeft';
+  const isOpen = isDesktopOpen || isMobileOpen;
+
+  return (
+    <button
+      type="button"
+      onClick={onToggleSidebar}
+      aria-label={isOpen ? 'Close sidebar' : 'Open sidebar'}
+      title={isOpen ? 'Close sidebar' : 'Open sidebar'}
+      aria-controls="app-sidebar"
+      aria-expanded={isOpen}
+      className="rounded-xl border border-slate-200/80 bg-white p-1.5 text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal"
+    >
+      <Icon name={sidebarIcon} className="h-4 w-4" />
+    </button>
+  );
+}
+
+export default function Header({
+  isMobileOpen,
+  isDesktopOpen,
+  sidebarSide = 'left',
+  onToggleSidebar,
+  onOpenCommand,
+}) {
   const { pathname } = useLocation();
-  const { profile, signOut } = useAuth();
+  const { profile } = useAuth();
   const { role } = useOrganization();
 
   const currentPage = ALL_NAV_ITEMS.find(
     (item) => pathname === item.to || pathname.startsWith(`${item.to}/`)
   );
+  const isRight = sidebarSide === 'right';
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200/75 bg-white/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
       <div className="flex min-w-0 items-center gap-3">
-        <button
-          type="button"
-          onClick={onMenuClick}
-          aria-label="Open navigation menu"
-          aria-expanded={isMenuOpen}
-          aria-controls="app-sidebar"
-          className="rounded-xl p-1.5 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal lg:hidden"
-        >
-          <Icon name="menu" className="h-5 w-5" />
-        </button>
+        {!isRight && (
+          <SidebarToggleButton
+            sidebarSide={sidebarSide}
+            isDesktopOpen={isDesktopOpen}
+            isMobileOpen={isMobileOpen}
+            onToggleSidebar={onToggleSidebar}
+          />
+        )}
 
         <div className="shrink-0 lg:hidden">
           <Logo theme="light" showTagline={false} />
@@ -60,32 +84,30 @@ export default function Header({ isMenuOpen, onMenuClick, onOpenCommand }) {
 
         <Link
           to="/profile"
-          className="hidden items-center gap-2 rounded-xl px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100/90 sm:flex"
+          className="flex items-center gap-2 rounded-xl px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100/90"
           title="Account profile"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-navy to-brand-teal text-[11px] font-semibold text-white shadow-2xs">
             {(profile?.full_name || profile?.email || 'U').charAt(0).toUpperCase()}
           </span>
-          <span className="max-w-[8rem] truncate font-medium text-slate-800">
+          <span className="hidden max-w-[8rem] truncate font-medium text-slate-800 sm:inline">
             {profile?.full_name || 'Account'}
           </span>
           {role && (
-            <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-800 ring-1 ring-inset ring-teal-200/80">
+            <span className="hidden rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-800 ring-1 ring-inset ring-teal-200/80 md:inline">
               {role.replaceAll('_', ' ')}
             </span>
           )}
         </Link>
 
-        <button
-          type="button"
-          onClick={signOut}
-          title="Sign out"
-          aria-label="Sign out"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50"
-        >
-          <Icon name="logout" className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">Sign out</span>
-        </button>
+        {isRight && (
+          <SidebarToggleButton
+            sidebarSide={sidebarSide}
+            isDesktopOpen={isDesktopOpen}
+            isMobileOpen={isMobileOpen}
+            onToggleSidebar={onToggleSidebar}
+          />
+        )}
       </div>
     </header>
   );

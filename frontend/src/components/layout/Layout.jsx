@@ -5,12 +5,89 @@ import Header from './Header.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
 
+const SIDEBAR_OPEN_KEY = 'medicycle.sidebar.open';
+const SIDEBAR_SIDE_KEY = 'medicycle.sidebar.side';
+
+function readBoolPref(key, fallback) {
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === 'true') return true;
+    if (val === 'false') return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readSidePref() {
+  try {
+    const val = window.localStorage.getItem(SIDEBAR_SIDE_KEY);
+    return val === 'right' ? 'right' : 'left';
+  } catch {
+    return 'left';
+  }
+}
+
 export default function Layout() {
   const { authError } = useAuth();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isDesktopOpen, setIsDesktopOpen] = useState(() => readBoolPref(SIDEBAR_OPEN_KEY, true));
+  const [sidebarSide, setSidebarSideState] = useState(() => readSidePref());
   const [isCommandOpen, setIsCommandOpen] = useState(false);
-  const openSidebar = useCallback(() => setIsSidebarOpen(true), []);
-  const closeSidebar = useCallback(() => setIsSidebarOpen(false), []);
+
+  const toggleSidebar = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setIsDesktopOpen((prev) => {
+        const next = !prev;
+        try {
+          window.localStorage.setItem(SIDEBAR_OPEN_KEY, String(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    } else {
+      setIsMobileOpen((prev) => !prev);
+    }
+  }, []);
+
+  const closeMobileSidebar = useCallback(() => setIsMobileOpen(false), []);
+
+  const closeSidebar = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setIsDesktopOpen(false);
+      try {
+        window.localStorage.setItem(SIDEBAR_OPEN_KEY, 'false');
+      } catch {
+        // Ignore storage errors
+      }
+    } else {
+      setIsMobileOpen(false);
+    }
+  }, []);
+
+  const setSidebarSide = useCallback((nextSide) => {
+    const normalized = nextSide === 'right' ? 'right' : 'left';
+    setSidebarSideState(normalized);
+    try {
+      window.localStorage.setItem(SIDEBAR_SIDE_KEY, normalized);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleSidebarSide = useCallback(() => {
+    setSidebarSideState((prev) => {
+      const next = prev === 'right' ? 'left' : 'right';
+      try {
+        window.localStorage.setItem(SIDEBAR_SIDE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   const openCommand = useCallback(() => setIsCommandOpen(true), []);
   const closeCommand = useCallback(() => setIsCommandOpen(false), []);
 
@@ -26,10 +103,10 @@ export default function Layout() {
   }, []);
 
   useEffect(() => {
-    if (!isSidebarOpen) return undefined;
+    if (!isMobileOpen) return undefined;
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setIsSidebarOpen(false);
+      if (event.key === 'Escape') setIsMobileOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
 
@@ -40,7 +117,13 @@ export default function Layout() {
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [isSidebarOpen]);
+  }, [isMobileOpen]);
+
+  const contentOffsetClass = !isDesktopOpen
+    ? 'lg:pl-0 lg:pr-0'
+    : sidebarSide === 'right'
+      ? 'lg:pr-60'
+      : 'lg:pl-60';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
@@ -51,12 +134,21 @@ export default function Layout() {
         Skip to main content
       </a>
 
-      <Sidebar isOpen={isSidebarOpen} onClose={closeSidebar} />
+      <Sidebar
+        isMobileOpen={isMobileOpen}
+        isDesktopOpen={isDesktopOpen}
+        side={sidebarSide}
+        onCloseMobile={closeMobileSidebar}
+        onClose={closeSidebar}
+        onChangeSide={setSidebarSide}
+      />
 
-      <div className="lg:pl-60">
+      <div className={`transition-[padding] duration-200 ${contentOffsetClass}`}>
         <Header
-          isMenuOpen={isSidebarOpen}
-          onMenuClick={openSidebar}
+          isMobileOpen={isMobileOpen}
+          isDesktopOpen={isDesktopOpen}
+          sidebarSide={sidebarSide}
+          onToggleSidebar={toggleSidebar}
           onOpenCommand={openCommand}
         />
         <main
@@ -76,7 +168,13 @@ export default function Layout() {
         </main>
       </div>
 
-      <CommandPalette isOpen={isCommandOpen} onClose={closeCommand} />
+      <CommandPalette
+        isOpen={isCommandOpen}
+        onClose={closeCommand}
+        sidebarSide={sidebarSide}
+        onToggleSidebar={toggleSidebar}
+        onToggleSidebarSide={toggleSidebarSide}
+      />
     </div>
   );
 }
