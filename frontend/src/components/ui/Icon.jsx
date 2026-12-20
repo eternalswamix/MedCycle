@@ -113,6 +113,18 @@ const ICONS = {
       <path d="M6 7l1 13h10l1-13M9 7V4h6v3" />
     </>
   ),
+  panelLeft: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  panelRight: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </>
+  ),
 };
 
 export default function Icon({ name, className = 'h-5 w-5', title }) {

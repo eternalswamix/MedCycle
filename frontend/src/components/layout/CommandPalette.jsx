@@ -5,7 +5,13 @@ import { ALL_NAV_ITEMS } from '../../config/navigation.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
 import { prefetchRouteChunk } from '../../routes/prefetch.js';
 
-export default function CommandPalette({ isOpen, onClose }) {
+export default function CommandPalette({
+  isOpen,
+  onClose,
+  sidebarSide = 'left',
+  onToggleSidebar,
+  onToggleSidebarSide,
+}) {
   const navigate = useNavigate();
   const { can, stores, switchStore, store } = useOrganization();
   const [query, setQuery] = useState('');
@@ -36,7 +42,37 @@ export default function CommandPalette({ isOpen, onClose }) {
           }))
         : [];
 
-    const all = [...pages, ...branchItems];
+    const layoutItems = [
+      ...(onToggleSidebar
+        ? [
+            {
+              id: 'layout:toggle-sidebar',
+              group: 'Layout',
+              label: 'Toggle Sidebar Open / Close',
+              subtitle: 'Show or hide navigation drawer',
+              icon: sidebarSide === 'right' ? 'panelRight' : 'panelLeft',
+              onSelect: onToggleSidebar,
+            },
+          ]
+        : []),
+      ...(onToggleSidebarSide
+        ? [
+            {
+              id: 'layout:dock-side',
+              group: 'Layout',
+              label:
+                sidebarSide === 'right'
+                  ? 'Dock Sidebar to Left Side'
+                  : 'Dock Sidebar to Right Side',
+              subtitle: `Currently docked ${sidebarSide}`,
+              icon: sidebarSide === 'right' ? 'panelLeft' : 'panelRight',
+              onSelect: onToggleSidebarSide,
+            },
+          ]
+        : []),
+    ];
+
+    const all = [...pages, ...branchItems, ...layoutItems];
     const q = query.trim().toLowerCase();
     if (!q) return all;
     return all.filter(
@@ -45,7 +81,17 @@ export default function CommandPalette({ isOpen, onClose }) {
         entry.group.toLowerCase().includes(q) ||
         entry.subtitle.toLowerCase().includes(q)
     );
-  }, [can, navigate, query, store?.id, stores, switchStore]);
+  }, [
+    can,
+    navigate,
+    onToggleSidebar,
+    onToggleSidebarSide,
+    query,
+    sidebarSide,
+    store?.id,
+    stores,
+    switchStore,
+  ]);
 
   const safeActiveIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
 
