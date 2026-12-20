@@ -1,10 +1,16 @@
-// One list that drives the sidebar links AND the page title in the header.
-//   to    -> the URL path (must match the <Route path> in App.jsx)
-//   label -> the text shown to the user
-//   icon  -> a name that the <Icon /> component knows how to draw
-export const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
-  { to: '/inventory', label: 'Inventory', icon: 'inventory' },
-  { to: '/batches', label: 'Batches & Risk Alerts', icon: 'batches' },
-  { to: '/forecast', label: 'Demand Forecasting', icon: 'forecast' },
+export const CORE_NAV_ITEMS = [
+  { to: '/dashboard', label: 'Dashboard', icon: 'dashboard', permission: null },
+  { to: '/inventory', label: 'Inventory', icon: 'inventory', permission: 'inventory.view' },
+  { to: '/batches', label: 'Batches', icon: 'batches', permission: 'batch.view' },
+  { to: '/risk-alerts', label: 'Risk Alerts', icon: 'warning', permission: 'risk.view' },
+  { to: '/forecast', label: 'Forecasts', icon: 'forecast', permission: 'forecast.view' },
 ];
+
+export const ADMIN_NAV_ITEMS = [
+  { to: '/settings/organization', label: 'Organization', icon: 'building', permission: 'org.view' },
+  { to: '/settings/stores', label: 'Stores', icon: 'store', permission: 'store.view' },
+  { to: '/settings/team', label: 'Team & Roles', icon: 'users', permission: 'team.view' },
+  { to: '/profile', label: 'Profile', icon: 'user', permission: null },
+];
+
+export const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];

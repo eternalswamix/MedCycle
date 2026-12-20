@@ -16,6 +16,13 @@ class Forecast(db.Model):
         index=True
     )
 
+    store_id = db.Column(
+        db.Uuid,
+        db.ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True
+    )
+
     medicine_id = db.Column(
         db.Uuid,
         db.ForeignKey("medicines.id", ondelete="CASCADE"),

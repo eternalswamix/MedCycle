@@ -1,151 +1,356 @@
+"""Medicine catalog API routes."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
 import uuid
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, or_
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.extensions import db
-from app.models import Medicine, Organization, InventoryBatch
+from app.extensions import db, read_session
+from app.models import InventoryBatch, Medicine
+from app.services.cache import invalidate_org_cache, read_cache
+from app.services.org_context import get_authorized_context
+from app.services.rbac import record_audit_log
+from app.services.security import (
+    clean_str,
+    parse_decimal_value,
+    parse_strict_int,
+    parse_uuid_value,
+)
+from app.services.warmer import schedule_workspace_warmup
+
 medicines_bp = Blueprint("medicines", __name__)
+
+VALID_DOSAGE_FORMS = frozenset(
+    {"tablet", "capsule", "syrup", "injection", "cream", "ointment", "drops", "inhaler", "powder", "other"}
+)
+VALID_UNIT_TYPES = frozenset(
+    {"tablet", "capsule", "bottle", "vial", "strip", "piece", "pack", "tube", "sachet", "ampoule"}
+)
+VALID_STORAGE_CONDITIONS = frozenset({"room_temp", "refrigerated", "frozen"})
+
+
+def _serialize_medicine(
+    medicine: Medicine,
+    total_active_stock: int = 0,
+    earliest_expiry=None,
+) -> dict:
+    return {
+        "id": str(medicine.id),
+        "organization_id": str(medicine.organization_id),
+        "store_id": str(medicine.store_id) if medicine.store_id else None,
+        "name": medicine.name,
+        "generic_name": medicine.generic_name,
+        "dosage_form": medicine.dosage_form,
+        "strength": medicine.strength,
+        "unit_type": medicine.unit_type,
+        "category": medicine.category,
+        "storage_condition": medicine.storage_condition,
+        "unit_cost": float(medicine.unit_cost or 0),
+        "reorder_lead_time_days": medicine.reorder_lead_time_days,
+        "total_active_stock": int(total_active_stock or 0),
+        "earliest_expiry": (
+            earliest_expiry.isoformat() if earliest_expiry else None
+        ),
+    }
+
 
 @medicines_bp.route("/medicines", methods=["POST"])
 def create_medicine():
-    org_header = request.headers.get("X-Organization-Id")
+    ctx, err_resp = get_authorized_context(
+        required_permission="inventory.manage", require_active_store=True
+    )
+    if err_resp is not None or ctx is None:
+        return err_resp
 
-    if not org_header:
-        return jsonify({"status": "error", "message": "X-Organization-Id required"}), 400
+    org_id = ctx.organization.id
+    store_id = ctx.store.id if ctx.store else None
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
-    try:
-        org_id = uuid.UUID(org_header)
-    except ValueError:
-        return jsonify({"status": "error", "message": "Invalid organization UUID"}), 400
+    name, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+    if err:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    if not db.session.get(Organization, org_id):
-        return jsonify({"status": "error", "message": "Organization not found"}), 404
+    generic_name, err = clean_str(data.get("generic_name"), "generic_name", required=True, min_len=2, max_len=150)
+    if err:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    data = request.get_json(silent=True) or {}
+    dosage_form = str(data.get("dosage_form") or "").strip().lower()
+    if dosage_form not in VALID_DOSAGE_FORMS:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid dosage_form"}), 400
 
-    required = ["name", "generic_name", "dosage_form", "strength"]
-    missing = [field for field in required if not data.get(field)]
+    strength, err = clean_str(data.get("strength"), "strength", required=True, min_len=1, max_len=50)
+    if err:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    if missing:
-        return jsonify({"status": "error", "message": f"Missing fields: {missing}"}), 400
+    unit_type = str(data.get("unit_type") or "tablet").strip().lower()
+    if unit_type not in VALID_UNIT_TYPES:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid unit_type"}), 400
+
+    category, err = clean_str(data.get("category"), "category", required=False, max_len=60)
+    if err:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
+
+    storage_condition = str(data.get("storage_condition") or "room_temp").strip().lower()
+    if storage_condition not in VALID_STORAGE_CONDITIONS:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid storage_condition"}), 400
+
+    raw_cost = data.get("unit_cost", 0)
+    unit_cost, err = parse_decimal_value(raw_cost if raw_cost != "" else 0, "unit_cost", minimum=Decimal("0"))
+    if err or unit_cost is None:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid unit_cost"}), 400
+
+    raw_lead = data.get("reorder_lead_time_days", 7)
+    lead_time_days, err = parse_strict_int(
+        raw_lead if raw_lead not in (None, "") else 7,
+        "reorder_lead_time_days",
+        minimum=1,
+        maximum=365,
+    )
+    if err or lead_time_days is None:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid reorder_lead_time_days"}), 400
 
     try:
         medicine = Medicine(
+            id=uuid.uuid4(),
             organization_id=org_id,
-            name=data["name"],
-            generic_name=data["generic_name"],
-            dosage_form=data["dosage_form"],
-            strength=data["strength"],
-            unit_type=data.get("unit_type", "tablet"),
-            category=data.get("category"),
-            storage_condition=data.get("storage_condition", "room_temp"),
-            unit_cost=data.get("unit_cost", 0),
-            reorder_lead_time_days=data.get("reorder_lead_time_days", 7)
+            store_id=store_id,
+            name=name,
+            generic_name=generic_name,
+            dosage_form=dosage_form,
+            strength=strength,
+            unit_type=unit_type,
+            category=category,
+            storage_condition=storage_condition,
+            unit_cost=unit_cost,
+            reorder_lead_time_days=lead_time_days,
         )
 
         db.session.add(medicine)
+
+        record_audit_log(
+            action="medicine.created",
+            resource_type="medicine",
+            resource_id=medicine.id,
+            organization_id=org_id,
+            store_id=store_id,
+            actor_user_id=ctx.user.id,
+            details={"name": medicine.name},
+        )
         db.session.commit()
+        invalidate_org_cache(org_id)
+        schedule_workspace_warmup(current_app._get_current_object(), org_id, store_id, force=True)
 
         return jsonify({
             "status": "success",
-            "data": {
-                "id": str(medicine.id),
-                "name": medicine.name
-            }
+            "data": _serialize_medicine(medicine),
         }), 201
 
-    except Exception as e:
+    except SQLAlchemyError:
         db.session.rollback()
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-@medicines_bp.route("/medicines", methods=["GET"])
-
-def list_medicines():
-    org_header = request.headers.get("X-Organization-Id")
-
-    if not org_header:
         return jsonify({
             "status": "error",
-            "message": "X-Organization-Id required"
-        }), 400
+            "code": "DATABASE_ERROR",
+            "message": "Failed to create medicine",
+        }), 500
 
+
+@medicines_bp.route("/medicines/<medicine_id>", methods=["PUT"])
+def update_medicine(medicine_id):
+    ctx, err_resp = get_authorized_context(required_permission="inventory.manage")
+    if err_resp is not None or ctx is None:
+        return err_resp
+
+    org_id = ctx.organization.id
+    store_id = ctx.store.id if ctx.store else None
+
+    med_uuid, err = parse_uuid_value(medicine_id, "medicine_id")
+    if err or med_uuid is None:
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid medicine_id"}), 400
+
+    query = db.session.query(Medicine).filter(
+        Medicine.id == med_uuid, Medicine.organization_id == org_id
+    )
+    if store_id is not None:
+        query = query.filter(Medicine.store_id == store_id)
+    medicine = query.first()
+    if medicine is None:
+        return jsonify({"status": "error", "code": "NOT_FOUND", "message": "Medicine not found for this store"}), 404
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
+
+    if "name" in data:
+        val, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+        if err:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
+        medicine.name = val
+
+    if "generic_name" in data:
+        val, err = clean_str(data.get("generic_name"), "generic_name", required=True, min_len=2, max_len=150)
+        if err:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
+        medicine.generic_name = val
+
+    if "dosage_form" in data:
+        val = str(data.get("dosage_form") or "").strip().lower()
+        if val not in VALID_DOSAGE_FORMS:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid dosage_form"}), 400
+        medicine.dosage_form = val
+
+    if "strength" in data:
+        val, err = clean_str(data.get("strength"), "strength", required=True, min_len=1, max_len=50)
+        if err:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
+        medicine.strength = val
+
+    if "unit_type" in data:
+        val = str(data.get("unit_type") or "").strip().lower()
+        if val not in VALID_UNIT_TYPES:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid unit_type"}), 400
+        medicine.unit_type = val
+
+    if "category" in data:
+        val, err = clean_str(data.get("category"), "category", required=False, max_len=60)
+        if err:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
+        medicine.category = val
+
+    if "storage_condition" in data:
+        val = str(data.get("storage_condition") or "").strip().lower()
+        if val not in VALID_STORAGE_CONDITIONS:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid storage_condition"}), 400
+        medicine.storage_condition = val
+
+    if "unit_cost" in data:
+        val, err = parse_decimal_value(data.get("unit_cost"), "unit_cost", minimum=Decimal("0"))
+        if err or val is None:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid unit_cost"}), 400
+        medicine.unit_cost = val
+
+    if "reorder_lead_time_days" in data:
+        val, err = parse_strict_int(data.get("reorder_lead_time_days"), "reorder_lead_time_days", minimum=1, maximum=365)
+        if err or val is None:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid reorder_lead_time_days"}), 400
+        medicine.reorder_lead_time_days = val
+
+    medicine.updated_at = datetime.now(timezone.utc)
     try:
-        org_id = uuid.UUID(org_header)
-    except ValueError:
-        return jsonify({
-            "status": "error",
-            "message": "Invalid organization UUID"
-        }), 400
-
-    if not db.session.get(Organization, org_id):
-        return jsonify({
-            "status": "error",
-            "message": "Organization not found"
-        }), 404
-
-    search = request.args.get("search", "").strip()
-    category = request.args.get("category", "").strip()
-
-    batch_stats = (
-        db.session.query(
-            InventoryBatch.medicine_id.label("medicine_id"),
-            func.sum(InventoryBatch.quantity_remaining).label("total_active_stock"),
-            func.min(InventoryBatch.expiry_date).label("earliest_expiry")
+        record_audit_log(
+            action="medicine.updated",
+            resource_type="medicine",
+            resource_id=medicine.id,
+            organization_id=org_id,
+            store_id=store_id,
+            actor_user_id=ctx.user.id,
+            details={"name": medicine.name},
         )
-        .filter(
+        db.session.commit()
+        invalidate_org_cache(org_id)
+        schedule_workspace_warmup(current_app._get_current_object(), org_id, store_id, force=True)
+    except SQLAlchemyError:
+        db.session.rollback()
+        return jsonify({"status": "error", "code": "DATABASE_ERROR", "message": "Failed to update medicine"}), 500
+
+    return jsonify({"status": "success", "data": _serialize_medicine(medicine)}), 200
+
+
+def medicines_cache_key(
+    org_id: uuid.UUID,
+    store_id: uuid.UUID | None,
+    search: str = "",
+    category: str = "",
+) -> str:
+    return f"medicines:org:{org_id}:store:{store_id or 'all'}:q:{search}:c:{category}"
+
+
+def fetch_medicines_payload(
+    org_id: uuid.UUID,
+    store_id: uuid.UUID | None,
+    search: str = "",
+    category: str = "",
+) -> dict:
+    with read_session() as rdb:
+        batch_filters = [
             InventoryBatch.organization_id == org_id,
-            InventoryBatch.status == "active"
-        )
-        .group_by(InventoryBatch.medicine_id)
-        .subquery()
-    )
+            InventoryBatch.status == "active",
+        ]
+        if store_id is not None:
+            batch_filters.append(InventoryBatch.store_id == store_id)
 
-    query = (
-        db.session.query(Medicine, batch_stats.c.total_active_stock, batch_stats.c.earliest_expiry)
-        .outerjoin(
-            batch_stats,
-            Medicine.id == batch_stats.c.medicine_id
-        )
-        .filter(Medicine.organization_id == org_id)
-    )
-
-    if search:
-        term = f"%{search}%"
-        query = query.filter(
-            or_(
-                Medicine.name.ilike(term),
-                Medicine.generic_name.ilike(term)
+        batch_stats = (
+            rdb.query(
+                InventoryBatch.medicine_id.label("medicine_id"),
+                func.sum(InventoryBatch.quantity_remaining).label("total_active_stock"),
+                func.min(InventoryBatch.expiry_date).label("earliest_expiry"),
             )
+            .filter(*batch_filters)
+            .group_by(InventoryBatch.medicine_id)
+            .subquery()
         )
 
-    if category:
-        query = query.filter(Medicine.category.ilike(category))
-
-    results = query.order_by(Medicine.name.asc()).all()
-
-    data = []
-
-    for medicine, total_active_stock, earliest_expiry in results:
-        data.append({
-            "id": str(medicine.id),
-            "name": medicine.name,
-            "generic_name": medicine.generic_name,
-            "dosage_form": medicine.dosage_form,
-            "strength": medicine.strength,
-            "unit_type": medicine.unit_type,
-            "category": medicine.category,
-            "storage_condition": medicine.storage_condition,
-            "unit_cost": float(medicine.unit_cost or 0),
-            "reorder_lead_time_days": medicine.reorder_lead_time_days,
-            "total_active_stock": int(total_active_stock or 0),
-            "earliest_expiry": (
-                earliest_expiry.isoformat() if earliest_expiry else None
+        query = (
+            rdb.query(
+                Medicine,
+                batch_stats.c.total_active_stock,
+                batch_stats.c.earliest_expiry,
             )
-        })
+            .outerjoin(batch_stats, Medicine.id == batch_stats.c.medicine_id)
+            .filter(Medicine.organization_id == org_id)
+        )
+        if store_id is not None:
+            query = query.filter(Medicine.store_id == store_id)
 
-    return jsonify({
+        if search:
+            term = f"%{search}%"
+            query = query.filter(
+                or_(
+                    Medicine.name.ilike(term),
+                    Medicine.generic_name.ilike(term),
+                )
+            )
+
+        if category:
+            query = query.filter(Medicine.category.ilike(category))
+
+        results = query.order_by(Medicine.name.asc()).all()
+
+    data = [
+        _serialize_medicine(medicine, total_active_stock, earliest_expiry)
+        for medicine, total_active_stock, earliest_expiry in results
+    ]
+    return {
         "status": "success",
         "count": len(data),
-        "data": data
-    }), 200
+        "data": data,
+    }
+
+
+@medicines_bp.route("/medicines", methods=["GET"])
+def list_medicines():
+    ctx, err_resp = get_authorized_context(required_permission="inventory.view")
+    if err_resp is not None or ctx is None:
+        return err_resp
+
+    org_id = ctx.organization.id
+    store_id = ctx.store.id if ctx.store else None
+    search = request.args.get("search", "").strip()
+    category = request.args.get("category", "").strip()
+    cache_key = medicines_cache_key(org_id, store_id, search=search, category=category)
+    app_obj = current_app._get_current_object()
+
+    payload = read_cache.swr_fetch(
+        cache_key,
+        lambda: fetch_medicines_payload(org_id, store_id, search=search, category=category),
+        fresh_ttl=60.0,
+        stale_ttl=600.0,
+        app=app_obj,
+    )
+    return jsonify(payload), 200

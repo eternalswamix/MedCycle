@@ -1,80 +1,180 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { OrganizationContext } from './OrganizationContext.js';
-import {
-  ORGANIZATIONS,
-  DEFAULT_ORGANIZATION_ID,
-  getOrganizationById,
-} from '../config/organizations.js';
+import { useAuth } from '../hooks/useAuth.js';
+import { prefetchWorkspaceData } from '../services/api.js';
 
-// The key under which the choice is saved in the browser's localStorage.
-const STORAGE_KEY = 'medicycle.organizationId';
-
-// Works out which organization to start with.
-// Falls back to the default (Sunrise Community Pharmacy) if the saved value
-// is missing, no longer valid, or if localStorage is blocked or unavailable.
-function readInitialOrganizationId() {
-  try {
-    const savedId = window.localStorage.getItem(STORAGE_KEY);
-
-    if (savedId === null) {
-      return DEFAULT_ORGANIZATION_ID;
-    }
-
-    if (getOrganizationById(savedId)) {
-      return savedId;
-    }
-
-    // The saved value is not a known organization (old placeholder ID,
-    // edited by hand, etc.). Remove it so it does not linger.
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // localStorage can throw in private browsing or when blocked.
-    // The app still works, it just won't remember the choice.
-  }
-
-  return DEFAULT_ORGANIZATION_ID;
+function getOrgStorageKey(userId) {
+  return userId ? `medicycle.org.${userId}` : 'medicycle.org';
 }
 
-function saveOrganizationId(id) {
+function getStoreStorageKey(userId) {
+  return userId ? `medicycle.store.${userId}` : 'medicycle.store';
+}
+
+function readStorage(key) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, id);
+    return window.localStorage.getItem(key);
   } catch {
-    // Not critical if saving fails.
+    return null;
   }
+}
+
+function writeStorage(key, value) {
+  try {
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function buildTerminology(orgType) {
+  if (orgType === 'hospital') {
+    return {
+      usageHistory: 'Ward Usage',
+      usageDescription: 'medicines issued across hospital wards',
+    };
+  }
+  if (orgType === 'clinic') {
+    return {
+      usageHistory: 'Dispensary Usage',
+      usageDescription: 'medicines dispensed to clinic patients',
+    };
+  }
+  return {
+    usageHistory: 'Sales History',
+    usageDescription: 'medicines dispensed over the counter',
+  };
 }
 
 export default function OrganizationProvider({ children }) {
-  // Only the ID is stored in state. The full organization object is looked up
-  // from the config, so there is a single source of truth.
-  // Passing a function to useState means it runs only once, on first render.
-  const [organizationId, setOrganizationId] = useState(readInitialOrganizationId);
+  const { authUser, profile, organizations, refreshWorkspace } = useAuth();
+  const userId = authUser?.id || null;
 
-  // Switch to another organization. Unknown IDs are ignored, so the app can
-  // never end up with an organization that does not exist.
-  const switchOrganization = useCallback((id) => {
-    if (!getOrganizationById(id)) {
-      return;
-    }
-    setOrganizationId(id);
-    saveOrganizationId(id);
-  }, []);
+  const [selectedOrgId, setSelectedOrgId] = useState(() =>
+    readStorage(getOrgStorageKey(userId))
+  );
+  const [selectedStoreId, setSelectedStoreId] = useState(() =>
+    readStorage(getStoreStorageKey(userId))
+  );
+
+  const activeOrganization = useMemo(() => {
+    if (!organizations || organizations.length === 0) return null;
+
+    const storedMatch = organizations.find((o) => o.id === selectedOrgId);
+    if (storedMatch) return storedMatch;
+
+    const savedMatch = organizations.find(
+      (o) => o.id === readStorage(getOrgStorageKey(userId))
+    );
+    if (savedMatch) return savedMatch;
+
+    const defaultMatch = organizations.find(
+      (o) => o.id === profile?.default_organization_id
+    );
+    return defaultMatch || organizations[0];
+  }, [organizations, selectedOrgId, profile?.default_organization_id, userId]);
+
+  const authorizedStores = useMemo(
+    () => activeOrganization?.stores ?? [],
+    [activeOrganization]
+  );
+
+  const activeStore = useMemo(() => {
+    if (authorizedStores.length === 0) return null;
+
+    const memMatch = authorizedStores.find((s) => s.id === selectedStoreId);
+    if (memMatch) return memMatch;
+
+    const savedMatch = authorizedStores.find(
+      (s) => s.id === readStorage(getStoreStorageKey(userId))
+    );
+    if (savedMatch) return savedMatch;
+
+    const defaultMatch = authorizedStores.find(
+      (s) => s.id === profile?.default_store_id
+    );
+    if (defaultMatch) return defaultMatch;
+
+    return authorizedStores.find((s) => s.is_primary) || authorizedStores[0];
+  }, [authorizedStores, selectedStoreId, profile?.default_store_id, userId]);
+
+  const activeStoreId = activeStore?.id ?? null;
+
+  useEffect(() => {
+    if (!authUser?.id || !activeOrganization?.id) return;
+    prefetchWorkspaceData(activeOrganization.id, activeStoreId);
+  }, [authUser?.id, activeOrganization?.id, activeStoreId]);
+
+  const switchOrganization = useCallback(
+    (nextOrgId) => {
+      const targetOrg = organizations.find((o) => o.id === nextOrgId);
+      if (!targetOrg) return;
+      setSelectedOrgId(targetOrg.id);
+      writeStorage(getOrgStorageKey(userId), targetOrg.id);
+
+      const nextStores = targetOrg.stores ?? [];
+      const primaryStore = nextStores.find((s) => s.is_primary) || nextStores[0] || null;
+      const nextStoreId = primaryStore?.id ?? null;
+      setSelectedStoreId(nextStoreId);
+      writeStorage(getStoreStorageKey(userId), nextStoreId);
+    },
+    [organizations, userId]
+  );
+
+  const switchStore = useCallback(
+    (nextStoreId) => {
+      const targetStore = authorizedStores.find((s) => s.id === nextStoreId);
+      if (!targetStore) return;
+      setSelectedStoreId(targetStore.id);
+      writeStorage(getStoreStorageKey(userId), targetStore.id);
+    },
+    [authorizedStores, userId]
+  );
+
+  const permissionsSet = useMemo(
+    () => new Set(activeOrganization?.permissions ?? []),
+    [activeOrganization]
+  );
+
+  const can = useCallback(
+    (permission) => permissionsSet.has(permission),
+    [permissionsSet]
+  );
 
   const value = useMemo(() => {
-    // Safe: organizationId is always validated before it reaches state.
-    // The fallback is a second safety net.
-    const organization =
-      getOrganizationById(organizationId) ?? getOrganizationById(DEFAULT_ORGANIZATION_ID);
-
+    const terminology = buildTerminology(activeOrganization?.org_type);
     return {
-      organization, // the selected organization object
-      organizations: ORGANIZATIONS, // both organizations, for the switcher list
-      terminology: organization.terms, // e.g. terminology.usageHistory -> "Sales History" or "Ward Usage"
+      organization: activeOrganization,
+      store: activeStore,
+      organizations,
+      stores: authorizedStores,
+      role: activeOrganization?.role ?? null,
+      permissions: activeOrganization?.permissions ?? [],
+      can,
+      terminology,
       switchOrganization,
-      selectOrganization: switchOrganization, // alias used by the existing shell components
+      selectOrganization: switchOrganization,
+      switchStore,
+      refreshWorkspace,
     };
-  }, [organizationId, switchOrganization]);
+  }, [
+    activeOrganization,
+    activeStore,
+    organizations,
+    authorizedStores,
+    can,
+    switchOrganization,
+    switchStore,
+    refreshWorkspace,
+  ]);
 
   return (
-    <OrganizationContext.Provider value={value}>{children}</OrganizationContext.Provider>
+    <OrganizationContext.Provider value={value}>
+      {children}
+    </OrganizationContext.Provider>
   );
 }

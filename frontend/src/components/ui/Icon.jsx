@@ -1,6 +1,3 @@
-// Small inline SVG icons, so no icon library is needed.
-// Usage: <Icon name="warning" className="h-5 w-5" />
-// Pass `title` when the icon stands alone and needs a screen-reader label.
 const ICONS = {
   dashboard: (
     <>
@@ -27,6 +24,46 @@ const ICONS = {
     <>
       <path d="M3 3v18h18" />
       <path d="M7 15l4-4 3 3 5-6" />
+    </>
+  ),
+  building: (
+    <>
+      <path d="M3 21h18" />
+      <path d="M5 21V7l7-4 7 4v14" />
+      <path d="M9 10h2M13 10h2M9 14h2M13 14h2M10 21v-4h4v4" />
+    </>
+  ),
+  store: (
+    <>
+      <path d="M3 9l2-5h14l2 5" />
+      <path d="M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0" />
+      <path d="M5 12v8h14v-8" />
+      <path d="M10 20v-5h4v5" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="7" r="3.5" />
+      <path d="M2 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" />
+      <path d="M16 4a3.5 3.5 0 010 7M19.5 14.5c1.8.8 3 2.5 3 5.5" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
+      <path d="M16 17l5-5-5-5M21 12H9" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M21 12a9 9 0 11-2.64-6.36" />
+      <path d="M21 3v6h-6" />
     </>
   ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,

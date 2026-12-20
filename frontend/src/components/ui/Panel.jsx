@@ -1,9 +1,3 @@
-// A white card with an optional heading. Used to group content on every page.
-//   title        -> heading text (the header is hidden if there is no title or action)
-//   description  -> small text under the heading
-//   action       -> something on the right of the heading, such as a legend or button
-//   className    -> extra Tailwind classes, e.g. "lg:col-span-2"
-//   bodyClassName-> override the default padding around the content
 export default function Panel({
   title,
   description,
@@ -16,14 +10,16 @@ export default function Panel({
 
   return (
     <section
-      className={`rounded-xl border border-brand-navy/10 bg-white shadow-sm ${className}`}
+      className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}
     >
       {hasHeader && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-brand-navy/10 px-5 py-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">
-            {title && <h2 className="text-base font-semibold text-brand-navy">{title}</h2>}
+            {title && (
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900">{title}</h2>
+            )}
             {description && (
-              <p className="mt-0.5 text-sm text-brand-grey/80">{description}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{description}</p>
             )}
           </div>
           {action}

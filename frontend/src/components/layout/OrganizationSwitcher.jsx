@@ -1,33 +1,65 @@
 import { useOrganization } from '../../hooks/useOrganization.js';
 
-// A dropdown to switch between the two demo organizations.
-// It reads the list from the organization context and calls switchOrganization(),
-// so every component using useOrganization() updates automatically.
-// A native <select> is used on purpose: it works with keyboards, screen readers
-// and mobile pickers without extra code.
 export default function OrganizationSwitcher() {
-  const { organization, organizations, switchOrganization } = useOrganization();
+  const {
+    organization,
+    organizations,
+    store,
+    stores,
+    switchOrganization,
+    switchStore,
+  } = useOrganization();
+
+  if (!organization) return null;
 
   return (
-    <div className="flex flex-col">
-      <label
-        htmlFor="organization-switcher"
-        className="sr-only text-[11px] font-medium uppercase tracking-wide text-brand-grey/70 sm:not-sr-only"
-      >
-        Demo organization
-      </label>
-      <select
-        id="organization-switcher"
-        value={organization.id}
-        onChange={(event) => switchOrganization(event.target.value)}
-        className="max-w-[10.5rem] truncate rounded-lg border border-brand-navy/20 bg-white px-3 py-2 text-sm font-medium text-brand-navy shadow-sm hover:border-brand-teal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal sm:max-w-xs"
-      >
-        {organizations.map((org) => (
-          <option key={org.id} value={org.id}>
-            {org.name}
-          </option>
-        ))}
-      </select>
+    <div className="flex items-center gap-2">
+      {organizations.length > 1 ? (
+        <div>
+          <label htmlFor="organization-switcher" className="sr-only">
+            Organization
+          </label>
+          <select
+            id="organization-switcher"
+            value={organization.id}
+            onChange={(event) => switchOrganization(event.target.value)}
+            aria-label="Active organization"
+            className="max-w-[10rem] truncate rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:border-brand-teal focus:outline-none sm:max-w-[13rem]"
+          >
+            {organizations.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <span className="hidden text-xs font-medium text-slate-600 md:inline">
+          {organization.name}
+        </span>
+      )}
+
+      {stores.length > 0 && (
+        <div>
+          <label htmlFor="store-switcher" className="sr-only">
+            Store
+          </label>
+          <select
+            id="store-switcher"
+            value={store?.id ?? ''}
+            onChange={(event) => switchStore(event.target.value)}
+            aria-label="Active store"
+            disabled={stores.length === 1}
+            className="max-w-[10rem] truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:border-brand-teal focus:outline-none disabled:opacity-80 sm:max-w-[13rem]"
+          >
+            {stores.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,11 +1,11 @@
 """Forecast API routes for MediCycle AI."""
 
-import uuid
+from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.extensions import db
+from app.extensions import db, read_session
 from app.models import Medicine
 from app.services.forecast_engine import (
     DEFAULT_HORIZON_DAYS,
@@ -14,7 +14,11 @@ from app.services.forecast_engine import (
     generate_organization_forecasts,
     get_latest_forecast,
 )
-from app.services.org_context import get_validated_organization
+from app.services.cache import invalidate_org_cache, read_cache
+from app.services.org_context import get_authorized_context
+from app.services.rbac import record_audit_log
+from app.services.security import parse_uuid_value
+from app.services.warmer import schedule_workspace_warmup
 
 forecast_bp = Blueprint("forecast", __name__)
 
@@ -31,6 +35,7 @@ def _parse_strict_positive_int(
         return None, (
             jsonify({
                 "status": "error",
+                "code": "VALIDATION_ERROR",
                 "message": f"{field_name} must be an integer",
             }),
             400,
@@ -42,6 +47,7 @@ def _parse_strict_positive_int(
         return None, (
             jsonify({
                 "status": "error",
+                "code": "VALIDATION_ERROR",
                 "message": f"{field_name} must be an integer",
             }),
             400,
@@ -51,6 +57,7 @@ def _parse_strict_positive_int(
         return None, (
             jsonify({
                 "status": "error",
+                "code": "VALIDATION_ERROR",
                 "message": f"{field_name} must be an integer",
             }),
             400,
@@ -60,6 +67,7 @@ def _parse_strict_positive_int(
         return None, (
             jsonify({
                 "status": "error",
+                "code": "VALIDATION_ERROR",
                 "message": (
                     f"{field_name} must be between {minimum} and {maximum}"
                 ),
@@ -72,17 +80,19 @@ def _parse_strict_positive_int(
 
 @forecast_bp.route("/forecast/generate", methods=["POST"])
 def generate_forecast_endpoint():
-    organization, error_response = get_validated_organization()
-    if error_response is not None:
-        return error_response
+    ctx, err_resp = get_authorized_context(required_permission="forecast.generate")
+    if err_resp is not None or ctx is None:
+        return err_resp
 
-    org_id = organization.id
+    org_id = ctx.organization.id
+    store_id = ctx.store.id if ctx.store else None
 
     if request.data:
         parsed_body = request.get_json(silent=True)
         if parsed_body is None or not isinstance(parsed_body, dict):
             return jsonify({
                 "status": "error",
+                "code": "INVALID_BODY",
                 "message": "Invalid JSON request body",
             }), 400
         data = parsed_body
@@ -109,25 +119,25 @@ def generate_forecast_endpoint():
 
     raw_medicine_id = data.get("medicine_id")
     if raw_medicine_id is not None and str(raw_medicine_id).strip() != "":
-        try:
-            medicine_uuid = uuid.UUID(str(raw_medicine_id))
-        except (TypeError, ValueError):
+        medicine_uuid, err = parse_uuid_value(raw_medicine_id, "medicine_id")
+        if err or medicine_uuid is None:
             return jsonify({
                 "status": "error",
+                "code": "VALIDATION_ERROR",
                 "message": "Invalid medicine_id UUID",
             }), 400
 
-        medicine = (
-            db.session.query(Medicine)
-            .filter(
-                Medicine.id == medicine_uuid,
-                Medicine.organization_id == org_id,
-            )
-            .first()
+        med_query = db.session.query(Medicine).filter(
+            Medicine.id == medicine_uuid,
+            Medicine.organization_id == org_id,
         )
+        if store_id is not None:
+            med_query = med_query.filter(Medicine.store_id == store_id)
+        medicine = med_query.first()
         if medicine is None:
             return jsonify({
                 "status": "error",
+                "code": "NOT_FOUND",
                 "message": "Medicine not found for this organization",
             }), 404
 
@@ -139,12 +149,26 @@ def generate_forecast_endpoint():
                 window_days=window_days,
                 medicine=medicine,
                 persist=True,
-                commit=True,
+                commit=False,
+                store_id=store_id,
             )
+            record_audit_log(
+                action="forecast.generated",
+                resource_type="forecast",
+                resource_id=result.get("id"),
+                organization_id=org_id,
+                store_id=store_id,
+                actor_user_id=ctx.user.id,
+                details={"medicine_id": str(medicine.id), "horizon_days": horizon_days, "window_days": window_days},
+            )
+            db.session.commit()
+            invalidate_org_cache(org_id)
+            schedule_workspace_warmup(current_app._get_current_object(), org_id, store_id, force=True)
         except (SQLAlchemyError, ValueError):
             db.session.rollback()
             return jsonify({
                 "status": "error",
+                "code": "DATABASE_ERROR",
                 "message": "Failed to generate forecast",
             }), 500
 
@@ -158,12 +182,25 @@ def generate_forecast_endpoint():
             organization_id=org_id,
             horizon_days=horizon_days,
             window_days=window_days,
-            commit=True,
+            commit=False,
+            store_id=store_id,
         )
+        record_audit_log(
+            action="forecast.generated_batch",
+            resource_type="forecast",
+            organization_id=org_id,
+            store_id=store_id,
+            actor_user_id=ctx.user.id,
+            details={"generated_count": len(results), "horizon_days": horizon_days, "window_days": window_days},
+        )
+        db.session.commit()
+        invalidate_org_cache(org_id)
+        schedule_workspace_warmup(current_app._get_current_object(), org_id, store_id, force=True)
     except (SQLAlchemyError, ValueError):
         db.session.rollback()
         return jsonify({
             "status": "error",
+            "code": "DATABASE_ERROR",
             "message": "Failed to generate forecasts for organization",
         }), 500
 
@@ -177,52 +214,68 @@ def generate_forecast_endpoint():
 
 @forecast_bp.route("/forecast/<medicine_id>", methods=["GET"])
 def get_forecast_endpoint(medicine_id):
-    organization, error_response = get_validated_organization()
-    if error_response is not None:
-        return error_response
+    ctx, err_resp = get_authorized_context(required_permission="forecast.view")
+    if err_resp is not None or ctx is None:
+        return err_resp
 
-    org_id = organization.id
+    org_id = ctx.organization.id
+    store_id = ctx.store.id if ctx.store else None
 
-    try:
-        medicine_uuid = uuid.UUID(str(medicine_id))
-    except (TypeError, ValueError):
+    medicine_uuid, err = parse_uuid_value(medicine_id, "medicine_id")
+    if err or medicine_uuid is None:
         return jsonify({
             "status": "error",
+            "code": "VALIDATION_ERROR",
             "message": "Invalid medicine_id UUID",
         }), 400
 
-    medicine = (
-        db.session.query(Medicine)
-        .filter(
-            Medicine.id == medicine_uuid,
-            Medicine.organization_id == org_id,
-        )
-        .first()
-    )
-    if medicine is None:
-        return jsonify({
-            "status": "error",
-            "message": "Medicine not found for this organization",
-        }), 404
+    cache_key = f"forecast:org:{org_id}:store:{store_id or 'all'}:med:{medicine_uuid}"
+    app_obj = current_app._get_current_object()
+
+    def _load_forecast():
+        with read_session() as rdb:
+            med_query = rdb.query(Medicine).filter(
+                Medicine.id == medicine_uuid,
+                Medicine.organization_id == org_id,
+            )
+            if store_id is not None:
+                med_query = med_query.filter(Medicine.store_id == store_id)
+            medicine = med_query.first()
+            if medicine is None:
+                return {"_err_status": 404, "code": "NOT_FOUND", "message": "Medicine not found for this organization"}
+
+            result = get_latest_forecast(
+                organization_id=org_id,
+                medicine_id=medicine.id,
+                store_id=store_id,
+                medicine=medicine,
+                session=rdb,
+            )
+            if result is None:
+                return {"_err_status": 404, "code": "NOT_FOUND", "message": "No forecast found for this medicine"}
+            return {"status": "success", "data": result}
 
     try:
-        result = get_latest_forecast(
-            organization_id=org_id,
-            medicine_id=medicine.id,
+        payload = read_cache.swr_fetch(
+            cache_key,
+            _load_forecast,
+            fresh_ttl=60.0,
+            stale_ttl=600.0,
+            app=app_obj,
         )
     except (SQLAlchemyError, ValueError):
         return jsonify({
             "status": "error",
+            "code": "DATABASE_ERROR",
             "message": "Failed to fetch forecast",
         }), 500
 
-    if result is None:
+    if isinstance(payload, dict) and "_err_status" in payload:
+        read_cache.invalidate_substring(cache_key)
         return jsonify({
             "status": "error",
-            "message": "No forecast found for this medicine",
-        }), 404
+            "code": payload["code"],
+            "message": payload["message"],
+        }), int(payload["_err_status"])
 
-    return jsonify({
-        "status": "success",
-        "data": result,
-    }), 200
+    return jsonify(payload), 200
