@@ -1,0 +1,250 @@
+"""Combined Dashboard summary API route to minimize remote DB round-trips."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+import uuid
+
+from flask import Blueprint, current_app, jsonify
+from sqlalchemy import case, func, select, text
+
+from app.extensions import db, read_session
+from app.models import InventoryBatch, Medicine, RiskAlert
+from app.services.cache import read_cache
+from app.services.org_context import get_authorized_context
+
+dashboard_bp = Blueprint("dashboard", __name__)
+
+RISK_CATEGORIES = ("LOW", "MEDIUM", "HIGH", "EXPIRED", "QUARANTINE")
+URGENT_RISK_LEVELS = frozenset({"HIGH", "EXPIRED", "QUARANTINE"})
+
+
+def dashboard_cache_key(org_id: uuid.UUID, store_id: uuid.UUID | None) -> str:
+    return f"dashboard:org:{org_id}:store:{store_id or 'all'}"
+
+
+def fetch_dashboard_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | None) -> dict:
+    """Build the dashboard summary payload in 1 PostgreSQL round-trip via AUTOCOMMIT read session."""
+    counts = {category: 0 for category in RISK_CATEGORIES}
+    total_urgent_units = Decimal("0.00")
+    total_value_at_risk = Decimal("0.00")
+
+    with read_session() as rdb:
+        bind = rdb.get_bind()
+        is_postgres = bind is not None and bind.dialect.name == "postgresql"
+
+        if is_postgres:
+            store_filter = " AND store_id = :store_id" if store_id is not None else ""
+            ra_store_filter = " AND ra.store_id = :store_id" if store_id is not None else ""
+            params: dict[str, object] = {"org_id": org_id}
+            if store_id is not None:
+                params["store_id"] = store_id
+
+            sql = text(
+                f"""
+                SELECT
+                    (SELECT count(*) FROM medicines WHERE organization_id = :org_id{store_filter}) AS medicine_count,
+                    (SELECT count(*) FROM inventory_batches WHERE organization_id = :org_id{store_filter}) AS batch_count,
+                    COALESCE((
+                        SELECT json_agg(json_build_object(
+                            'risk_level', s.risk_level,
+                            'cnt', s.cnt,
+                            'units', s.units,
+                            'val', s.val
+                        ))
+                        FROM (
+                            SELECT risk_level,
+                                   count(*) AS cnt,
+                                   coalesce(sum(estimated_remaining_stock), 0) AS units,
+                                   coalesce(sum(estimated_value_at_risk), 0) AS val
+                            FROM risk_alerts
+                            WHERE organization_id = :org_id AND is_resolved = false{store_filter}
+                            GROUP BY risk_level
+                        ) s
+                    ), '[]'::json) AS risk_groups,
+                    COALESCE((
+                        SELECT json_agg(t)
+                        FROM (
+                            SELECT ra.id::text AS id,
+                                   ib.id::text AS batch_id,
+                                   ib.batch_number,
+                                   m.id::text AS medicine_id,
+                                   m.name AS medicine_name,
+                                   ra.days_to_expiry,
+                                   ra.risk_level,
+                                   ra.estimated_value_at_risk
+                            FROM risk_alerts ra
+                            JOIN inventory_batches ib ON ra.batch_id = ib.id AND ib.organization_id = :org_id
+                            JOIN medicines m ON ra.medicine_id = m.id AND m.organization_id = :org_id
+                            WHERE ra.organization_id = :org_id AND ra.is_resolved = false{ra_store_filter}
+                            ORDER BY CASE ra.risk_level
+                                       WHEN 'EXPIRED' THEN 1
+                                       WHEN 'QUARANTINE' THEN 2
+                                       WHEN 'HIGH' THEN 3
+                                       WHEN 'MEDIUM' THEN 4
+                                       WHEN 'LOW' THEN 5
+                                       ELSE 6
+                                     END ASC,
+                                     ra.days_to_expiry ASC,
+                                     ra.estimated_value_at_risk DESC
+                            LIMIT 5
+                        ) t
+                    ), '[]'::json) AS top_alerts
+                """
+            )
+            row = rdb.execute(sql, params).first()
+            medicine_count = int(row[0] or 0) if row else 0
+            batch_count = int(row[1] or 0) if row else 0
+            risk_groups = (row[2] or []) if row else []
+            raw_alerts = (row[3] or []) if row else []
+
+            for grp in risk_groups:
+                level = grp.get("risk_level")
+                if level in counts:
+                    counts[level] = int(grp.get("cnt") or 0)
+                units_dec = Decimal(str(grp.get("units") or 0))
+                value_dec = Decimal(str(grp.get("val") or 0))
+                total_value_at_risk += value_dec
+                if level in URGENT_RISK_LEVELS:
+                    total_urgent_units += units_dec
+
+            top_alerts = [
+                {
+                    "id": str(a["id"]),
+                    "batch_id": str(a["batch_id"]),
+                    "batch_number": a["batch_number"],
+                    "medicine_id": str(a["medicine_id"]),
+                    "medicine_name": a["medicine_name"],
+                    "days_to_expiry": int(a["days_to_expiry"]),
+                    "risk_level": a["risk_level"],
+                    "estimated_value_at_risk": float(a["estimated_value_at_risk"]),
+                }
+                for a in raw_alerts
+            ]
+        else:
+            med_filters = [Medicine.organization_id == org_id]
+            batch_filters = [InventoryBatch.organization_id == org_id]
+            alert_filters = [
+                RiskAlert.organization_id == org_id,
+                RiskAlert.is_resolved.is_(False),
+            ]
+            if store_id is not None:
+                med_filters.append(Medicine.store_id == store_id)
+                batch_filters.append(InventoryBatch.store_id == store_id)
+                alert_filters.append(RiskAlert.store_id == store_id)
+
+            med_count_sq = select(func.count(Medicine.id)).where(*med_filters).scalar_subquery()
+            batch_count_sq = select(func.count(InventoryBatch.id)).where(*batch_filters).scalar_subquery()
+
+            grouped_rows = (
+                rdb.query(
+                    med_count_sq.label("medicine_count"),
+                    batch_count_sq.label("batch_count"),
+                    RiskAlert.risk_level,
+                    func.count(RiskAlert.id),
+                    func.coalesce(func.sum(RiskAlert.estimated_remaining_stock), 0),
+                    func.coalesce(func.sum(RiskAlert.estimated_value_at_risk), 0),
+                )
+                .filter(*alert_filters)
+                .group_by(RiskAlert.risk_level)
+                .all()
+            )
+
+            if grouped_rows:
+                medicine_count = int(grouped_rows[0][0] or 0)
+                batch_count = int(grouped_rows[0][1] or 0)
+            else:
+                counts_row = rdb.query(med_count_sq, batch_count_sq).first()
+                medicine_count = int(counts_row[0] or 0) if counts_row else 0
+                batch_count = int(counts_row[1] or 0) if counts_row else 0
+
+            for _, _, level, count_val, units_val, value_val in grouped_rows:
+                if level in counts:
+                    counts[level] = int(count_val)
+                units_dec = Decimal(str(units_val or 0))
+                value_dec = Decimal(str(value_val or 0))
+                total_value_at_risk += value_dec
+                if level in URGENT_RISK_LEVELS:
+                    total_urgent_units += units_dec
+
+            priority_order = case(
+                (RiskAlert.risk_level == "EXPIRED", 1),
+                (RiskAlert.risk_level == "QUARANTINE", 2),
+                (RiskAlert.risk_level == "HIGH", 3),
+                (RiskAlert.risk_level == "MEDIUM", 4),
+                (RiskAlert.risk_level == "LOW", 5),
+                else_=6,
+            )
+
+            top_alert_rows = (
+                rdb.query(RiskAlert, InventoryBatch, Medicine)
+                .join(
+                    InventoryBatch,
+                    (RiskAlert.batch_id == InventoryBatch.id)
+                    & (InventoryBatch.organization_id == org_id),
+                )
+                .join(
+                    Medicine,
+                    (RiskAlert.medicine_id == Medicine.id)
+                    & (Medicine.organization_id == org_id),
+                )
+                .filter(*alert_filters)
+                .order_by(
+                    priority_order.asc(),
+                    RiskAlert.days_to_expiry.asc(),
+                    RiskAlert.estimated_value_at_risk.desc(),
+                )
+                .limit(5)
+                .all()
+            )
+
+            top_alerts = [
+                {
+                    "id": str(alert.id),
+                    "batch_id": str(batch.id),
+                    "batch_number": batch.batch_number,
+                    "medicine_id": str(medicine.id),
+                    "medicine_name": medicine.name,
+                    "days_to_expiry": alert.days_to_expiry,
+                    "risk_level": alert.risk_level,
+                    "estimated_value_at_risk": float(alert.estimated_value_at_risk),
+                }
+                for alert, batch, medicine in top_alert_rows
+            ]
+
+    return {
+        "status": "success",
+        "data": {
+            "medicine_count": medicine_count,
+            "batch_count": batch_count,
+            "risk_summary": {
+                "counts": counts,
+                "total_alerts": sum(counts.values()),
+                "total_urgent_units_at_risk": float(round(total_urgent_units, 2)),
+                "total_estimated_value_at_risk_inr": float(round(total_value_at_risk, 2)),
+                "currency": "INR",
+            },
+            "top_alerts": top_alerts,
+        },
+    }
+
+
+@dashboard_bp.route("/dashboard/summary", methods=["GET"])
+def get_dashboard_summary():
+    ctx, err_resp = get_authorized_context(required_permission="risk.view")
+    if err_resp is not None or ctx is None:
+        return err_resp
+
+    org_id = ctx.organization.id
+    store_id = ctx.store.id if ctx.store else None
+    cache_key = dashboard_cache_key(org_id, store_id)
+    app_obj = current_app._get_current_object()
+
+    response_payload = read_cache.swr_fetch(
+        cache_key,
+        lambda: fetch_dashboard_summary_payload(org_id, store_id),
+        fresh_ttl=60.0,
+        stale_ttl=600.0,
+        app=app_obj,
+    )
+    return jsonify(response_payload), 200
