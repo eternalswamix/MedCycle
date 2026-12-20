@@ -71,12 +71,14 @@ def _resolve_medicine(
     organization_id: uuid.UUID,
     medicine_id: uuid.UUID | str,
     medicine: Medicine | None = None,
+    session=None,
 ) -> Medicine:
     med_uuid = _as_uuid(medicine_id)
     resolved = medicine
+    s = session or db.session
     if resolved is None:
         resolved = (
-            db.session.query(Medicine)
+            s.query(Medicine)
             .filter(
                 Medicine.id == med_uuid,
                 Medicine.organization_id == organization_id,
@@ -91,57 +93,31 @@ def _resolve_medicine(
 def get_current_active_stock(
     organization_id: uuid.UUID | str,
     medicine_id: uuid.UUID | str,
+    store_id: uuid.UUID | str | None = None,
+    session=None,
 ) -> int:
-    """Sum remaining units across active batches for an organization and medicine."""
+    """Sum remaining units across active batches for an organization/store and medicine."""
     org_uuid = _as_uuid(organization_id)
     med_uuid = _as_uuid(medicine_id)
+    store_uuid = _as_uuid(store_id) if store_id is not None else None
+    s = session or db.session
 
-    total = (
-        db.session.query(func.coalesce(func.sum(InventoryBatch.quantity_remaining), 0))
+    query = (
+        s.query(func.coalesce(func.sum(InventoryBatch.quantity_remaining), 0))
         .filter(
             InventoryBatch.organization_id == org_uuid,
             InventoryBatch.medicine_id == med_uuid,
             InventoryBatch.status == "active",
         )
-        .scalar()
     )
+    if store_uuid is not None:
+        query = query.filter(InventoryBatch.store_id == store_uuid)
+
+    total = query.scalar()
     return max(0, int(total or 0))
 
 
-def build_daily_demand_series(
-    organization_id: uuid.UUID | str,
-    medicine_id: uuid.UUID | str,
-    as_of_date: date | None = None,
-) -> pd.Series:
-    """Aggregate daily consumption and zero-fill missing calendar days.
-
-    Includes ``pharmacy_sale`` and ``hospital_ward_usage`` records while
-    excluding ``adjustment_writeoff``. Never fabricates records when no
-    historical consumption exists.
-    """
-    org_uuid = _as_uuid(organization_id)
-    med_uuid = _as_uuid(medicine_id)
-
-    query = (
-        db.session.query(
-            SalesRecord.record_date,
-            func.coalesce(func.sum(SalesRecord.quantity), 0),
-        )
-        .filter(
-            SalesRecord.organization_id == org_uuid,
-            SalesRecord.medicine_id == med_uuid,
-            SalesRecord.record_type.in_(CONSUMPTION_RECORD_TYPES),
-        )
-    )
-    if as_of_date is not None:
-        query = query.filter(SalesRecord.record_date <= as_of_date)
-
-    rows = (
-        query.group_by(SalesRecord.record_date)
-        .order_by(SalesRecord.record_date.asc())
-        .all()
-    )
-
+def _rows_to_daily_series(rows, as_of_date: date | None = None) -> pd.Series:
     if not rows:
         return pd.Series(dtype="float64")
 
@@ -165,6 +141,48 @@ def build_daily_demand_series(
 
     full_calendar = pd.date_range(start=min_date, end=end_date, freq="D")
     return grouped.reindex(full_calendar, fill_value=0.0).astype("float64")
+
+
+def build_daily_demand_series(
+    organization_id: uuid.UUID | str,
+    medicine_id: uuid.UUID | str,
+    as_of_date: date | None = None,
+    store_id: uuid.UUID | str | None = None,
+    session=None,
+) -> pd.Series:
+    """Aggregate daily consumption and zero-fill missing calendar days.
+
+    Includes ``pharmacy_sale`` and ``hospital_ward_usage`` records while
+    excluding ``adjustment_writeoff``. Never fabricates records when no
+    historical consumption exists.
+    """
+    org_uuid = _as_uuid(organization_id)
+    med_uuid = _as_uuid(medicine_id)
+    store_uuid = _as_uuid(store_id) if store_id is not None else None
+    s = session or db.session
+
+    query = (
+        s.query(
+            SalesRecord.record_date,
+            func.coalesce(func.sum(SalesRecord.quantity), 0),
+        )
+        .filter(
+            SalesRecord.organization_id == org_uuid,
+            SalesRecord.medicine_id == med_uuid,
+            SalesRecord.record_type.in_(CONSUMPTION_RECORD_TYPES),
+        )
+    )
+    if store_uuid is not None:
+        query = query.filter(SalesRecord.store_id == store_uuid)
+    if as_of_date is not None:
+        query = query.filter(SalesRecord.record_date <= as_of_date)
+
+    rows = (
+        query.group_by(SalesRecord.record_date)
+        .order_by(SalesRecord.record_date.asc())
+        .all()
+    )
+    return _rows_to_daily_series(rows, as_of_date=as_of_date)
 
 
 def _evaluate_holdout(
@@ -361,10 +379,12 @@ def _format_forecast_payload(
     history_days: int,
     forecast_id: uuid.UUID | None = None,
     generated_at: datetime | None = None,
+    store_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     return {
         "id": str(forecast_id) if forecast_id else None,
         "organization_id": str(medicine.organization_id),
+        "store_id": str(store_id) if store_id else (str(medicine.store_id) if medicine.store_id else None),
         "medicine_id": str(medicine.id),
         "medicine_name": medicine.name,
         "unit_type": medicine.unit_type,
@@ -399,17 +419,37 @@ def generate_forecast(
     as_of_date: date | None = None,
     persist: bool = True,
     commit: bool = False,
+    store_id: uuid.UUID | str | None = None,
+    preloaded_daily_series: pd.Series | None = None,
+    preloaded_active_stock: int | None = None,
+    flush_on_persist: bool = True,
 ) -> dict[str, Any]:
     """Generate and optionally persist a demand forecast for one medicine."""
     org_uuid = _as_uuid(organization_id)
     resolved_medicine = _resolve_medicine(org_uuid, medicine_id, medicine=medicine)
-
-    daily_series = build_daily_demand_series(
-        organization_id=org_uuid,
-        medicine_id=resolved_medicine.id,
-        as_of_date=as_of_date,
+    resolved_store_uuid = (
+        _as_uuid(store_id)
+        if store_id is not None
+        else resolved_medicine.store_id
     )
-    current_active_stock = get_current_active_stock(org_uuid, resolved_medicine.id)
+
+    daily_series = (
+        preloaded_daily_series
+        if preloaded_daily_series is not None
+        else build_daily_demand_series(
+            organization_id=org_uuid,
+            medicine_id=resolved_medicine.id,
+            as_of_date=as_of_date,
+            store_id=resolved_store_uuid,
+        )
+    )
+    current_active_stock = (
+        preloaded_active_stock
+        if preloaded_active_stock is not None
+        else get_current_active_stock(
+            org_uuid, resolved_medicine.id, store_id=resolved_store_uuid
+        )
+    )
     lead_time_days = max(1, int(resolved_medicine.reorder_lead_time_days or 7))
 
     history_days = int(len(daily_series))
@@ -463,7 +503,9 @@ def generate_forecast(
 
     if persist:
         forecast = Forecast(
+            id=uuid.uuid4(),
             organization_id=org_uuid,
+            store_id=resolved_store_uuid,
             medicine_id=resolved_medicine.id,
             model_name=model_name,
             horizon_days=horizon_days,
@@ -482,7 +524,7 @@ def generate_forecast(
         db.session.add(forecast)
         if commit:
             db.session.commit()
-        else:
+        elif flush_on_persist:
             db.session.flush()
         forecast_id = forecast.id
 
@@ -526,6 +568,7 @@ def generate_forecast(
         history_days=history_days,
         forecast_id=forecast_id,
         generated_at=generated_at,
+        store_id=resolved_store_uuid,
     )
 
 
@@ -535,18 +578,83 @@ def generate_organization_forecasts(
     window_days: int = DEFAULT_WINDOW_DAYS,
     as_of_date: date | None = None,
     commit: bool = True,
+    store_id: uuid.UUID | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate and persist forecasts for every medicine in an organization."""
+    """Generate and persist forecasts for every medicine in an organization (and optional store)."""
     org_uuid = _as_uuid(organization_id)
-    medicines = (
-        db.session.query(Medicine)
-        .filter(Medicine.organization_id == org_uuid)
-        .order_by(Medicine.name.asc())
+    store_uuid = _as_uuid(store_id) if store_id is not None else None
+    med_query = db.session.query(Medicine).filter(Medicine.organization_id == org_uuid)
+    if store_uuid is not None:
+        med_query = med_query.filter(Medicine.store_id == store_uuid)
+    medicines = med_query.order_by(Medicine.name.asc()).all()
+    if not medicines:
+        return []
+
+    stock_query = (
+        db.session.query(
+            InventoryBatch.medicine_id,
+            InventoryBatch.store_id,
+            func.coalesce(func.sum(InventoryBatch.quantity_remaining), 0),
+        )
+        .filter(
+            InventoryBatch.organization_id == org_uuid,
+            InventoryBatch.status == "active",
+        )
+    )
+    if store_uuid is not None:
+        stock_query = stock_query.filter(InventoryBatch.store_id == store_uuid)
+    stock_rows = stock_query.group_by(InventoryBatch.medicine_id, InventoryBatch.store_id).all()
+
+    stock_by_med_store: dict[tuple[uuid.UUID, uuid.UUID | None], int] = {}
+    stock_by_med_total: dict[uuid.UUID, int] = {}
+    for m_id, s_id, qty in stock_rows:
+        q = max(0, int(qty or 0))
+        stock_by_med_store[(m_id, s_id)] = stock_by_med_store.get((m_id, s_id), 0) + q
+        stock_by_med_total[m_id] = stock_by_med_total.get(m_id, 0) + q
+
+    sales_query = (
+        db.session.query(
+            SalesRecord.medicine_id,
+            SalesRecord.store_id,
+            SalesRecord.record_date,
+            func.coalesce(func.sum(SalesRecord.quantity), 0),
+        )
+        .filter(
+            SalesRecord.organization_id == org_uuid,
+            SalesRecord.record_type.in_(CONSUMPTION_RECORD_TYPES),
+        )
+    )
+    if store_uuid is not None:
+        sales_query = sales_query.filter(SalesRecord.store_id == store_uuid)
+    if as_of_date is not None:
+        sales_query = sales_query.filter(SalesRecord.record_date <= as_of_date)
+    sales_rows = (
+        sales_query.group_by(
+            SalesRecord.medicine_id, SalesRecord.store_id, SalesRecord.record_date
+        )
+        .order_by(SalesRecord.record_date.asc())
         .all()
     )
 
+    sales_by_med_store: dict[tuple[uuid.UUID, uuid.UUID | None], list[tuple[date, int]]] = {}
+    sales_by_med_total: dict[uuid.UUID, dict[date, int]] = {}
+    for m_id, s_id, r_date, qty in sales_rows:
+        q = int(qty or 0)
+        sales_by_med_store.setdefault((m_id, s_id), []).append((r_date, q))
+        med_dates = sales_by_med_total.setdefault(m_id, {})
+        med_dates[r_date] = med_dates.get(r_date, 0) + q
+
     results: list[dict[str, Any]] = []
     for medicine in medicines:
+        eff_store = store_uuid if store_uuid is not None else medicine.store_id
+        if eff_store is not None:
+            med_stock = stock_by_med_store.get((medicine.id, eff_store), 0)
+            med_sales_rows = sales_by_med_store.get((medicine.id, eff_store), [])
+        else:
+            med_stock = stock_by_med_total.get(medicine.id, 0)
+            med_sales_rows = sorted(sales_by_med_total.get(medicine.id, {}).items())
+
+        series = _rows_to_daily_series(med_sales_rows, as_of_date=as_of_date)
         results.append(
             generate_forecast(
                 organization_id=org_uuid,
@@ -557,6 +665,10 @@ def generate_organization_forecasts(
                 as_of_date=as_of_date,
                 persist=True,
                 commit=False,
+                store_id=store_uuid,
+                preloaded_daily_series=series,
+                preloaded_active_stock=med_stock,
+                flush_on_persist=False,
             )
         )
 
@@ -572,20 +684,33 @@ def get_latest_forecast(
     organization_id: uuid.UUID | str,
     medicine_id: uuid.UUID | str,
     as_of_date: date | None = None,
+    store_id: uuid.UUID | str | None = None,
+    medicine: Medicine | None = None,
+    session=None,
 ) -> dict[str, Any] | None:
     """Fetch the latest persisted forecast for an organization's medicine."""
+    s = session or db.session
     org_uuid = _as_uuid(organization_id)
-    resolved_medicine = _resolve_medicine(org_uuid, medicine_id)
+    resolved_medicine = _resolve_medicine(org_uuid, medicine_id, medicine=medicine, session=s)
+    store_uuid = (
+        _as_uuid(store_id)
+        if store_id is not None
+        else resolved_medicine.store_id
+    )
 
-    forecast = (
-        db.session.query(Forecast)
+    forecast_query = (
+        s.query(Forecast)
         .filter(
             Forecast.organization_id == org_uuid,
             Forecast.medicine_id == resolved_medicine.id,
         )
-        .order_by(Forecast.generated_at.desc(), Forecast.id.desc())
-        .first()
     )
+    if store_uuid is not None:
+        forecast_query = forecast_query.filter(Forecast.store_id == store_uuid)
+
+    forecast = forecast_query.order_by(
+        Forecast.generated_at.desc(), Forecast.id.desc()
+    ).first()
     if forecast is None:
         return None
 
@@ -594,12 +719,16 @@ def get_latest_forecast(
         organization_id=org_uuid,
         medicine_id=resolved_medicine.id,
         as_of_date=as_of_date,
+        store_id=store_uuid,
+        session=s,
     )
     history_days = int(len(daily_series))
     has_history = history_days > 0
     has_sufficient_history = history_days >= window_days
 
-    current_active_stock = get_current_active_stock(org_uuid, resolved_medicine.id)
+    current_active_stock = get_current_active_stock(
+        org_uuid, resolved_medicine.id, store_id=store_uuid, session=s
+    )
     predicted_daily = float(forecast.predicted_daily_demand)
     predicted_total = float(forecast.predicted_total_demand)
     safety_stock = float(forecast.safety_stock)
@@ -665,4 +794,5 @@ def get_latest_forecast(
         history_days=history_days,
         forecast_id=forecast.id,
         generated_at=forecast.generated_at,
+        store_id=forecast.store_id,
     )

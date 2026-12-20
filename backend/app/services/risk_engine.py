@@ -55,8 +55,9 @@ def calculate_avg_daily_demand(
     organization_id: uuid.UUID | str,
     medicine_id: uuid.UUID | str,
     as_of_date: date | None = None,
+    store_id: uuid.UUID | str | None = None,
 ) -> tuple[Decimal, bool]:
-    """Calculate 30-day average daily demand for an organization and medicine.
+    """Calculate 30-day average daily demand for an organization/store and medicine.
 
     Includes ``pharmacy_sale`` and ``hospital_ward_usage`` records within the
     previous 30 calendar days and excludes ``adjustment_writeoff``.
@@ -66,10 +67,11 @@ def calculate_avg_daily_demand(
     """
     org_id = _as_uuid(organization_id)
     med_id = _as_uuid(medicine_id)
+    store_uuid = _as_uuid(store_id) if store_id is not None else None
     today = as_of_date or date.today()
     window_start = today - timedelta(days=LOOKBACK_DAYS - 1)
 
-    total_consumption = (
+    query = (
         db.session.query(func.coalesce(func.sum(SalesRecord.quantity), 0))
         .filter(
             SalesRecord.organization_id == org_id,
@@ -78,8 +80,11 @@ def calculate_avg_daily_demand(
             SalesRecord.record_date >= window_start,
             SalesRecord.record_date <= today,
         )
-        .scalar()
     )
+    if store_uuid is not None:
+        query = query.filter(SalesRecord.store_id == store_uuid)
+
+    total_consumption = query.scalar()
 
     total_qty = int(total_consumption or 0)
     if total_qty <= 0:
@@ -221,6 +226,10 @@ def evaluate_batch_risk(
     as_of_date: date | None = None,
     persist: bool = True,
     commit: bool = False,
+    preloaded_demand: tuple[Decimal, bool] | None = None,
+    preloaded_alert: RiskAlert | None = None,
+    has_preloaded_alert: bool = False,
+    flush_on_persist: bool = True,
 ) -> dict[str, Any]:
     """Evaluate expiry risk for a batch and optionally upsert its RiskAlert.
 
@@ -245,6 +254,8 @@ def evaluate_batch_risk(
     if _as_uuid(batch.organization_id) != org_id:
         raise ValueError("Batch does not belong to the active organization")
 
+    effective_store_id = batch.store_id
+
     if medicine is None:
         medicine = (
             db.session.query(Medicine)
@@ -262,11 +273,15 @@ def evaluate_batch_risk(
     days_to_expiry = (batch.expiry_date - today).days
     qty_remaining = max(0, int(batch.quantity_remaining or 0))
 
-    avg_daily_demand, has_historical_movement = calculate_avg_daily_demand(
-        organization_id=org_id,
-        medicine_id=medicine.id,
-        as_of_date=today,
-    )
+    if preloaded_demand is not None:
+        avg_daily_demand, has_historical_movement = preloaded_demand
+    else:
+        avg_daily_demand, has_historical_movement = calculate_avg_daily_demand(
+            organization_id=org_id,
+            medicine_id=medicine.id,
+            as_of_date=today,
+            store_id=effective_store_id,
+        )
 
     safety = _determine_safety_state(batch, days_to_expiry)
 
@@ -312,17 +327,22 @@ def evaluate_batch_risk(
 
     alert_id: uuid.UUID | None = None
     if persist:
-        alert = (
-            db.session.query(RiskAlert)
-            .filter(
-                RiskAlert.batch_id == batch.id,
-                RiskAlert.organization_id == org_id,
+        if has_preloaded_alert:
+            alert = preloaded_alert
+        else:
+            alert = (
+                db.session.query(RiskAlert)
+                .filter(
+                    RiskAlert.batch_id == batch.id,
+                    RiskAlert.organization_id == org_id,
+                )
+                .first()
             )
-            .first()
-        )
         if alert is None:
             alert = RiskAlert(
+                id=uuid.uuid4(),
                 organization_id=org_id,
+                store_id=effective_store_id,
                 medicine_id=medicine.id,
                 batch_id=batch.id,
                 days_to_expiry=days_to_expiry,
@@ -339,6 +359,7 @@ def evaluate_batch_risk(
             db.session.add(alert)
         else:
             alert.organization_id = org_id
+            alert.store_id = effective_store_id
             alert.medicine_id = medicine.id
             alert.days_to_expiry = days_to_expiry
             alert.avg_daily_demand = avg_daily_demand
@@ -353,7 +374,7 @@ def evaluate_batch_risk(
 
         if commit:
             db.session.commit()
-        else:
+        elif flush_on_persist:
             db.session.flush()
 
         alert_id = alert.id
@@ -361,6 +382,7 @@ def evaluate_batch_risk(
     return {
         "alert_id": str(alert_id) if alert_id else None,
         "organization_id": str(org_id),
+        "store_id": str(effective_store_id) if effective_store_id else None,
         "medicine_id": str(medicine.id),
         "medicine_name": medicine.name,
         "batch_id": str(batch.id),
@@ -384,11 +406,13 @@ def evaluate_organization_risks(
     organization_id: uuid.UUID | str,
     as_of_date: date | None = None,
     commit: bool = True,
+    store_id: uuid.UUID | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Re-evaluate expiry risk for every batch belonging to an organization."""
+    """Re-evaluate expiry risk for every batch belonging to an organization (and optional store)."""
     org_id = _as_uuid(organization_id)
+    store_uuid = _as_uuid(store_id) if store_id is not None else None
 
-    rows = (
+    query = (
         db.session.query(InventoryBatch, Medicine)
         .join(
             Medicine,
@@ -396,20 +420,76 @@ def evaluate_organization_risks(
             & (Medicine.organization_id == org_id),
         )
         .filter(InventoryBatch.organization_id == org_id)
-        .order_by(InventoryBatch.expiry_date.asc())
+    )
+    if store_uuid is not None:
+        query = query.filter(InventoryBatch.store_id == store_uuid)
+
+    rows = query.order_by(InventoryBatch.expiry_date.asc()).all()
+    if not rows:
+        return []
+
+    today = as_of_date or date.today()
+    window_start = today - timedelta(days=LOOKBACK_DAYS - 1)
+
+    demand_query = (
+        db.session.query(
+            SalesRecord.medicine_id,
+            SalesRecord.store_id,
+            func.coalesce(func.sum(SalesRecord.quantity), 0),
+        )
+        .filter(
+            SalesRecord.organization_id == org_id,
+            SalesRecord.record_type.in_(CONSUMPTION_RECORD_TYPES),
+            SalesRecord.record_date >= window_start,
+            SalesRecord.record_date <= today,
+        )
+    )
+    if store_uuid is not None:
+        demand_query = demand_query.filter(SalesRecord.store_id == store_uuid)
+    demand_rows = demand_query.group_by(SalesRecord.medicine_id, SalesRecord.store_id).all()
+
+    demand_by_med_store: dict[tuple[uuid.UUID, uuid.UUID | None], int] = {}
+    demand_by_med_total: dict[uuid.UUID, int] = {}
+    for m_id, s_id, total_qty in demand_rows:
+        qty = int(total_qty or 0)
+        demand_by_med_store[(m_id, s_id)] = demand_by_med_store.get((m_id, s_id), 0) + qty
+        demand_by_med_total[m_id] = demand_by_med_total.get(m_id, 0) + qty
+
+    batch_ids = [batch.id for batch, _ in rows]
+    existing_alerts = (
+        db.session.query(RiskAlert)
+        .filter(
+            RiskAlert.organization_id == org_id,
+            RiskAlert.batch_id.in_(batch_ids),
+        )
         .all()
     )
+    alerts_by_batch = {a.batch_id: a for a in existing_alerts}
 
     results: list[dict[str, Any]] = []
     for batch, medicine in rows:
+        eff_store_id = batch.store_id
+        if eff_store_id is not None:
+            qty_sum = demand_by_med_store.get((medicine.id, eff_store_id), 0)
+        else:
+            qty_sum = demand_by_med_total.get(medicine.id, 0)
+        if qty_sum <= 0:
+            pre_demand = (ZERO_2DP, False)
+        else:
+            pre_demand = (_quantize_2(Decimal(qty_sum) / Decimal(LOOKBACK_DAYS)), True)
+
         results.append(
             evaluate_batch_risk(
                 batch=batch,
                 organization_id=org_id,
                 medicine=medicine,
-                as_of_date=as_of_date,
+                as_of_date=today,
                 persist=True,
                 commit=False,
+                preloaded_demand=pre_demand,
+                preloaded_alert=alerts_by_batch.get(batch.id),
+                has_preloaded_alert=True,
+                flush_on_persist=False,
             )
         )
 
