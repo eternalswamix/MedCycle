@@ -1,28 +1,22 @@
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Icon from '../ui/Icon.jsx';
 import Logo from '../ui/Logo.jsx';
 import OrganizationSwitcher from './OrganizationSwitcher.jsx';
-import { NAV_ITEMS } from '../../config/navigation.js';
+import { ALL_NAV_ITEMS } from '../../config/navigation.js';
+import { useAuth } from '../../hooks/useAuth.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
 
-// The bar across the top of every page.
-//   isMenuOpen   -> whether the mobile sidebar is open (used for accessibility)
-//   onMenuClick  -> called when the hamburger button is pressed
-//
-// Left:  hamburger + logo (mobile only; on desktop the logo is in the sidebar)
-//        and the current page name.
-// Right: organization type tag + organization switcher.
-export default function Header({ isMenuOpen, onMenuClick }) {
+export default function Header({ isMenuOpen, onMenuClick, onOpenCommand }) {
   const { pathname } = useLocation();
-  const { organization } = useOrganization();
+  const { profile, signOut } = useAuth();
+  const { role } = useOrganization();
 
-  // Which sidebar item matches the current URL? Used for the page title.
-  const currentPage = NAV_ITEMS.find(
-    (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
+  const currentPage = ALL_NAV_ITEMS.find(
+    (item) => pathname === item.to || pathname.startsWith(`${item.to}/`)
   );
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-brand-navy/10 bg-white px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200/75 bg-white/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
@@ -30,32 +24,68 @@ export default function Header({ isMenuOpen, onMenuClick }) {
           aria-label="Open navigation menu"
           aria-expanded={isMenuOpen}
           aria-controls="app-sidebar"
-          className="rounded-lg p-2 text-brand-navy hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal lg:hidden"
+          className="rounded-xl p-1.5 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal lg:hidden"
         >
-          <Icon name="menu" className="h-6 w-6" />
+          <Icon name="menu" className="h-5 w-5" />
         </button>
 
-        {/* Logo: shown here on mobile, where the sidebar is hidden. */}
         <div className="shrink-0 lg:hidden">
           <Logo theme="light" showTagline={false} />
         </div>
 
-        {/* Page context: small label above the current page name. */}
-        <div className="hidden min-w-0 border-brand-navy/10 sm:block lg:border-l-0 lg:pl-0">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-brand-grey/70">
-            Current page
-          </p>
-          <p className="truncate text-base font-semibold text-brand-navy">
+        <div className="hidden min-w-0 items-center gap-2 sm:flex">
+          <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
             {currentPage ? currentPage.label : 'MediCycle AI'}
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenCommand}
+          aria-label="Quick navigation (Ctrl+K)"
+          className="hidden items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/90 px-2.5 py-1 text-xs text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-800 md:inline-flex"
+        >
+          <Icon name="search" className="h-3.5 w-3.5 text-slate-400" />
+          <span>Quick jump</span>
+          <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200">
+            ⌘K
+          </kbd>
+        </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-3">
-        <span className="hidden rounded-full bg-brand-light px-3 py-1 text-xs font-medium text-brand-navy md:inline">
-          {organization.typeLabel} · Synthetic demo data
-        </span>
+      <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
         <OrganizationSwitcher />
+
+        <div className="hidden h-5 w-px bg-slate-200 sm:block" aria-hidden="true" />
+
+        <Link
+          to="/profile"
+          className="hidden items-center gap-2 rounded-xl px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100/90 sm:flex"
+          title="Account profile"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-navy to-brand-teal text-[11px] font-semibold text-white shadow-2xs">
+            {(profile?.full_name || profile?.email || 'U').charAt(0).toUpperCase()}
+          </span>
+          <span className="max-w-[8rem] truncate font-medium text-slate-800">
+            {profile?.full_name || 'Account'}
+          </span>
+          {role && (
+            <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-800 ring-1 ring-inset ring-teal-200/80">
+              {role.replaceAll('_', ' ')}
+            </span>
+          )}
+        </Link>
+
+        <button
+          type="button"
+          onClick={signOut}
+          title="Sign out"
+          aria-label="Sign out"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50"
+        >
+          <Icon name="logout" className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Sign out</span>
+        </button>
       </div>
     </header>
   );

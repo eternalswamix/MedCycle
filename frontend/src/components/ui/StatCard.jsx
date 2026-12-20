@@ -1,16 +1,10 @@
 import Icon from './Icon.jsx';
+import { SkeletonBlock } from './Skeleton.jsx';
 
-// A single KPI number card.
-//   label       -> what the number means
-//   value       -> the number or text to show (defaults to a dash while loading)
-//   hint        -> small text under the number
-//   icon        -> an <Icon /> name
-//   tone        -> colours the icon: 'default' | 'warning' | 'danger'
-//   isEstimate  -> adds an "Estimate" tag. Use it for forecast and risk figures.
 const TONES = {
-  default: 'bg-brand-light text-brand-teal',
-  warning: 'bg-amber-100 text-amber-700',
-  danger: 'bg-red-100 text-red-700',
+  default: 'bg-teal-50 text-brand-teal ring-teal-200/60',
+  warning: 'bg-amber-50 text-amber-600 ring-amber-200/60',
+  danger: 'bg-red-50 text-red-600 ring-red-200/60',
 };
 
 export default function StatCard({
@@ -20,32 +14,41 @@ export default function StatCard({
   icon,
   tone = 'default',
   isEstimate = false,
+  loading = false,
 }) {
   const iconStyle = TONES[tone] ?? TONES.default;
 
   return (
-    <div className="rounded-xl border border-brand-navy/10 bg-white p-5 shadow-sm">
+    <div className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:border-slate-300/80 hover:shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-brand-grey/80">{label}</p>
-          {isEstimate && (
-            <span className="mt-1 inline-block rounded-full bg-brand-light px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-teal">
-              Estimate
-            </span>
-          )}
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            {label}
+          </p>
         </div>
         {icon && (
           <span
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconStyle}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-transform duration-150 group-hover:scale-105 ${iconStyle}`}
           >
-            <Icon name={icon} />
+            <Icon name={icon} className="h-4 w-4" />
           </span>
         )}
       </div>
-      <p className="mt-3 break-words text-3xl font-semibold tracking-tight text-brand-navy">
-        {value}
-      </p>
-      {hint && <p className="mt-1 text-xs text-brand-grey/80">{hint}</p>}
+      <div className="mt-3 flex items-baseline gap-2">
+        {loading ? (
+          <SkeletonBlock className="h-7 w-24" />
+        ) : (
+          <p className="break-words text-2xl font-bold tabular-nums tracking-tight text-slate-900">
+            {value}
+          </p>
+        )}
+        {!loading && isEstimate && (
+          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+            Est.
+          </span>
+        )}
+      </div>
+      {hint && <p className="mt-1.5 text-xs text-slate-500">{hint}</p>}
     </div>
   );
 }

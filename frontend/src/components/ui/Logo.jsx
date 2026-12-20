@@ -1,25 +1,21 @@
-// MediCycle AI brand mark.
-//   theme: 'dark'  -> for dark backgrounds, such as the navy sidebar (default)
-//          'light' -> for white backgrounds
-//   showTagline: set to false for a compact version
 const THEMES = {
-  dark: { title: 'text-white', tagline: 'text-white/60' },
-  light: { title: 'text-brand-navy', tagline: 'text-brand-grey/70' },
+  dark: { title: 'text-white', tagline: 'text-slate-400' },
+  light: { title: 'text-brand-navy', tagline: 'text-slate-500' },
 };
 
-export default function Logo({ theme = 'dark', showTagline = true }) {
+export default function Logo({ theme = 'dark', showTagline = false }) {
   const colors = THEMES[theme] ?? THEMES.dark;
 
   return (
-    <div className="flex items-center gap-3">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-teal text-white shadow-sm">
+    <div className="flex items-center gap-2.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal text-white shadow-xs">
         <svg
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
           strokeWidth="2.4"
           strokeLinecap="round"
-          className="h-6 w-6"
+          className="h-5 w-5"
           aria-hidden="true"
           focusable="false"
         >
@@ -27,9 +23,11 @@ export default function Logo({ theme = 'dark', showTagline = true }) {
         </svg>
       </span>
       <div className="leading-tight">
-        <p className={`text-base font-semibold tracking-tight ${colors.title}`}>MediCycle AI</p>
+        <p className={`text-base font-semibold tracking-tight ${colors.title}`}>
+          MediCycle AI
+        </p>
         {showTagline && (
-          <p className={`text-[11px] ${colors.tagline}`}>Predict. Prevent. Preserve.</p>
+          <p className={`text-[11px] ${colors.tagline}`}>Pharmacy Intelligence</p>
         )}
       </div>
     </div>
