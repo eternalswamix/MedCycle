@@ -75,6 +75,7 @@ def fetch_sales_payload(
             "store_id": str(rec.store_id) if rec.store_id else None,
             "medicine_id": str(med.id),
             "medicine_name": med.name,
+            "medicine_unit_type": med.unit_type,
             "batch_id": str(batch.id) if batch else None,
             "batch_number": batch.batch_number if batch else None,
             "record_type": rec.record_type,
@@ -168,6 +169,10 @@ def create_sale_record():
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
+    deduction_mode = str(data.get("deduction_mode") or "").strip().lower()
+    if deduction_mode not in ("", "fefo", "batch", "none"):
+        return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid deduction_mode"}), 400
+
     batch = None
     if data.get("batch_id"):
         batch_uuid, err = parse_uuid_value(data.get("batch_id"), "batch_id")
@@ -202,28 +207,113 @@ def create_sale_record():
                 "message": f"Requested quantity ({quantity}) exceeds batch remaining stock ({batch.quantity_remaining})",
             }), 400
 
-    try:
-        record = SalesRecord(
-            id=uuid.uuid4(),
-            organization_id=org_id,
-            store_id=store_id,
-            medicine_id=medicine.id,
-            batch_id=batch.id if batch else None,
-            record_type=record_type,
-            department_or_channel=channel,
-            quantity=quantity,
-            record_date=record_date,
-            notes=notes,
+    fefo_allocations: list[tuple[InventoryBatch, int]] = []
+    if batch is None and deduction_mode == "fefo":
+        eligible_query = db.session.query(InventoryBatch).filter(
+            InventoryBatch.organization_id == org_id,
+            InventoryBatch.medicine_id == medicine.id,
+            InventoryBatch.quantity_remaining > 0,
         )
-        db.session.add(record)
+        if store_id is not None:
+            eligible_query = eligible_query.filter(InventoryBatch.store_id == store_id)
+        if record_type != "adjustment_writeoff":
+            eligible_query = eligible_query.filter(
+                InventoryBatch.status == "active",
+                InventoryBatch.expiry_date >= date.today(),
+            )
+        else:
+            eligible_query = eligible_query.filter(InventoryBatch.status != "depleted")
+
+        eligible_batches = eligible_query.order_by(
+            InventoryBatch.expiry_date.asc(),
+            InventoryBatch.created_at.asc(),
+        ).all()
+
+        total_available = sum(int(b.quantity_remaining or 0) for b in eligible_batches)
+        if total_available <= 0:
+            return jsonify({
+                "status": "error",
+                "code": "INSUFFICIENT_STOCK",
+                "message": "No eligible batch stock available for this medicine",
+            }), 400
+        if quantity > total_available:
+            return jsonify({
+                "status": "error",
+                "code": "INSUFFICIENT_STOCK",
+                "message": f"Requested quantity ({quantity}) exceeds total available stock ({total_available})",
+            }), 400
+
+        remaining = quantity
+        for candidate in eligible_batches:
+            if remaining <= 0:
+                break
+            take = min(int(candidate.quantity_remaining or 0), remaining)
+            if take > 0:
+                fefo_allocations.append((candidate, take))
+                remaining -= take
+
+    try:
+        now_utc = datetime.now(timezone.utc)
+        created_records: list[SalesRecord] = []
+        deducted_summary: list[dict] = []
+        evaluated_batch_ids: set[uuid.UUID] = set()
 
         if batch is not None:
-            batch.quantity_remaining -= quantity
-            if batch.quantity_remaining == 0 and batch.status == "active":
-                batch.status = "depleted"
-            batch.updated_at = datetime.now(timezone.utc)
+            allocations = [(batch, quantity)]
+        elif fefo_allocations:
+            allocations = fefo_allocations
+        else:
+            allocations = []
+
+        if allocations:
+            for target_batch, alloc_qty in allocations:
+                rec = SalesRecord(
+                    id=uuid.uuid4(),
+                    organization_id=org_id,
+                    store_id=store_id,
+                    medicine_id=medicine.id,
+                    batch_id=target_batch.id,
+                    record_type=record_type,
+                    department_or_channel=channel,
+                    quantity=alloc_qty,
+                    record_date=record_date,
+                    notes=notes,
+                )
+                db.session.add(rec)
+                created_records.append(rec)
+
+                target_batch.quantity_remaining -= alloc_qty
+                if target_batch.quantity_remaining == 0 and target_batch.status == "active":
+                    target_batch.status = "depleted"
+                target_batch.updated_at = now_utc
+                deducted_summary.append({
+                    "batch_id": str(target_batch.id),
+                    "batch_number": target_batch.batch_number,
+                    "quantity_deducted": alloc_qty,
+                    "quantity_remaining": target_batch.quantity_remaining,
+                })
+                evaluated_batch_ids.add(target_batch.id)
+        else:
+            rec = SalesRecord(
+                id=uuid.uuid4(),
+                organization_id=org_id,
+                store_id=store_id,
+                medicine_id=medicine.id,
+                batch_id=None,
+                record_type=record_type,
+                department_or_channel=channel,
+                quantity=quantity,
+                record_date=record_date,
+                notes=notes,
+            )
+            db.session.add(rec)
+            created_records.append(rec)
+
+        db.session.flush()
+
+        for target_batch, _ in allocations:
             evaluate_batch_risk(
-                batch=batch,
+                batch=target_batch,
                 organization_id=org_id,
                 medicine=medicine,
                 persist=True,
@@ -231,14 +321,41 @@ def create_sale_record():
                 flush_on_persist=False,
             )
 
+        if record_type in ("pharmacy_sale", "hospital_ward_usage"):
+            other_query = db.session.query(InventoryBatch).filter(
+                InventoryBatch.organization_id == org_id,
+                InventoryBatch.medicine_id == medicine.id,
+                InventoryBatch.status == "active",
+            )
+            if store_id is not None:
+                other_query = other_query.filter(InventoryBatch.store_id == store_id)
+            if evaluated_batch_ids:
+                other_query = other_query.filter(~InventoryBatch.id.in_(evaluated_batch_ids))
+            for other_batch in other_query.all():
+                evaluate_batch_risk(
+                    batch=other_batch,
+                    organization_id=org_id,
+                    medicine=medicine,
+                    persist=True,
+                    commit=False,
+                    flush_on_persist=False,
+                )
+
+        primary_record = created_records[0]
         record_audit_log(
             action="sales.recorded",
             resource_type="sales_record",
-            resource_id=record.id,
+            resource_id=primary_record.id,
             organization_id=org_id,
             store_id=store_id,
             actor_user_id=ctx.user.id,
-            details={"record_type": record_type, "quantity": quantity, "medicine_id": str(medicine.id)},
+            details={
+                "record_type": record_type,
+                "quantity": quantity,
+                "medicine_id": str(medicine.id),
+                "deduction_mode": deduction_mode or ("batch" if batch else "none"),
+                "batches_affected": len(deducted_summary),
+            },
         )
         db.session.commit()
         invalidate_org_cache(org_id)
@@ -250,12 +367,14 @@ def create_sale_record():
     return jsonify({
         "status": "success",
         "data": {
-            "id": str(record.id),
+            "id": str(primary_record.id),
             "medicine_id": str(medicine.id),
             "medicine_name": medicine.name,
-            "batch_id": str(batch.id) if batch else None,
-            "record_type": record.record_type,
-            "quantity": record.quantity,
-            "record_date": record.record_date.isoformat(),
+            "batch_id": str(batch.id) if batch else (deducted_summary[0]["batch_id"] if len(deducted_summary) == 1 else None),
+            "record_type": primary_record.record_type,
+            "quantity": quantity,
+            "record_date": primary_record.record_date.isoformat(),
+            "records_created": len(created_records),
+            "deductions": deducted_summary,
         },
     }), 201
