@@ -21,9 +21,6 @@ const InventoryPage = lazy(ROUTE_IMPORTERS['/inventory']);
 const BatchesPage = lazy(ROUTE_IMPORTERS['/batches']);
 const RiskAlertsPage = lazy(ROUTE_IMPORTERS['/risk-alerts']);
 const ForecastPage = lazy(ROUTE_IMPORTERS['/forecast']);
-const OrganizationSettingsPage = lazy(ROUTE_IMPORTERS['/settings/organization']);
-const StoreManagementPage = lazy(ROUTE_IMPORTERS['/settings/stores']);
-const TeamManagementPage = lazy(ROUTE_IMPORTERS['/settings/team']);
 const ProfilePage = lazy(ROUTE_IMPORTERS['/profile']);
 const SettingsPage = lazy(ROUTE_IMPORTERS['/settings']);
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
@@ -131,33 +128,15 @@ export default function App() {
           />
           <Route
             path="settings/organization"
-            element={
-              <PermissionRoute permission="org.view">
-                <Suspense fallback={<PageSkeleton />}>
-                  <OrganizationSettingsPage />
-                </Suspense>
-              </PermissionRoute>
-            }
+            element={<Navigate to="/settings?tab=organization" replace />}
           />
           <Route
             path="settings/stores"
-            element={
-              <PermissionRoute permission="store.view">
-                <Suspense fallback={<PageSkeleton />}>
-                  <StoreManagementPage />
-                </Suspense>
-              </PermissionRoute>
-            }
+            element={<Navigate to="/settings?tab=stores" replace />}
           />
           <Route
             path="settings/team"
-            element={
-              <PermissionRoute permission="team.view">
-                <Suspense fallback={<PageSkeleton />}>
-                  <TeamManagementPage />
-                </Suspense>
-              </PermissionRoute>
-            }
+            element={<Navigate to="/settings?tab=team" replace />}
           />
           <Route
             path="profile"

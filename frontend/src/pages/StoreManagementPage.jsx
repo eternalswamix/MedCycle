@@ -43,8 +43,15 @@ const EMPTY_STORE = {
   license_number: '',
 };
 
-export default function StoreManagementPage() {
-  const { organization, store: activeStore, can, refreshWorkspace, switchStore } = useOrganization();
+export default function StoreManagementPage({ embedded = false }) {
+  const {
+    organization,
+    store: activeStore,
+    isMultiStore,
+    can,
+    refreshWorkspace,
+    switchStore,
+  } = useOrganization();
   const canManage = can('store.manage');
 
   const orgId = organization?.id;
@@ -207,59 +214,46 @@ export default function StoreManagementPage() {
     }
   }
 
-  async function handleUpgradeToMultiStore() {
-    if (!organization?.id || saving) return;
-    setError('');
-    setSaving(true);
-    try {
-      await apiRequest(`/organizations/${organization.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ registration_mode: 'multi_store' }),
-      });
-      await refreshWorkspace();
-      setBanner('Upgraded workspace to Multi-Store Organization. You can now add branches.');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const isMultiStore = organization?.registration_mode === 'multi_store';
+  const visibleStores = isMultiStore ? stores : stores.slice(0, 1);
+  const showAddBranchButton = canManage && (isMultiStore || stores.length === 0);
+  const storeActionButton = showAddBranchButton ? (
+    <button
+      type="button"
+      onClick={openAddModal}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
+    >
+      <Icon name="plus" className="h-4 w-4" />
+      {isMultiStore ? 'Add Branch Store' : 'Add Store'}
+    </button>
+  ) : null;
 
   return (
     <>
-      <PageHeader
-        title={isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
-        description={
-          isMultiStore
-            ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
-            : `Operating in Single Pharmacy mode for ${organization?.name} (1 unique shop email).`
-        }
-        actions={
-          canManage && (
-            isMultiStore || stores.length === 0 ? (
-              <button
-                type="button"
-                onClick={openAddModal}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
-              >
-                <Icon name="plus" className="h-4 w-4" />
-                Add Branch Store
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleUpgradeToMultiStore}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-brand-teal bg-teal-50 px-3.5 py-2 text-xs font-semibold text-brand-teal shadow-2xs hover:bg-teal-100 disabled:opacity-50"
-              >
-                Upgrade to Multi-Store
-              </button>
-            )
-          )
-        }
-      />
+      {embedded ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              {isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {isMultiStore
+                ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
+                : `Manage address, contact details, and regulatory numbers for ${activeStore?.name || organization?.name}.`}
+            </p>
+          </div>
+          {storeActionButton}
+        </div>
+      ) : (
+        <PageHeader
+          title={isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
+          description={
+            isMultiStore
+              ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
+              : `Manage address, contact details, and regulatory numbers for ${activeStore?.name || organization?.name}.`
+          }
+          actions={storeActionButton}
+        />
+      )}
 
       {banner && (
         <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
@@ -285,8 +279,8 @@ export default function StoreManagementPage() {
           ))}
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {stores.map((item) => {
+        <div className={`grid gap-4 ${isMultiStore ? 'md:grid-cols-2' : 'max-w-2xl'}`}>
+          {visibleStores.map((item) => {
             const isCurrent = activeStore?.id === item.id;
             return (
               <Panel key={item.id}>
@@ -294,7 +288,7 @@ export default function StoreManagementPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-slate-900">{item.name}</h3>
-                      {item.is_primary && (
+                      {isMultiStore && item.is_primary && (
                         <span className="rounded bg-teal-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-brand-teal">
                           Primary
                         </span>
@@ -309,7 +303,7 @@ export default function StoreManagementPage() {
                       {item.store_type.replaceAll('_', ' ')} {item.store_code ? `· ${item.store_code}` : ''}
                     </p>
                   </div>
-                  {item.is_active && !isCurrent && (
+                  {isMultiStore && item.is_active && !isCurrent && (
                     <button
                       type="button"
                       onClick={() => switchStore(item.id)}
@@ -341,13 +335,15 @@ export default function StoreManagementPage() {
                     >
                       Edit Details
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(item)}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      {item.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
+                    {isMultiStore && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(item)}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        {item.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                    )}
                   </div>
                 )}
               </Panel>

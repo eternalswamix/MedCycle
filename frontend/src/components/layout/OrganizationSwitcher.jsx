@@ -6,15 +6,21 @@ export default function OrganizationSwitcher() {
     organizations,
     store,
     stores,
+    isMultiStore,
     switchOrganization,
     switchStore,
   } = useOrganization();
 
   if (!organization) return null;
 
+  const showOrgSelect = organizations.length > 1;
+  const showStoreSelect = isMultiStore && stores.length > 1;
+
+  if (!showOrgSelect && !showStoreSelect) return null;
+
   return (
     <div className="flex items-center gap-2">
-      {organizations.length > 1 ? (
+      {showOrgSelect && (
         <div>
           <label htmlFor="organization-switcher" className="sr-only">
             Organization
@@ -33,13 +39,9 @@ export default function OrganizationSwitcher() {
             ))}
           </select>
         </div>
-      ) : (
-        <span className="hidden text-xs font-medium text-slate-600 md:inline">
-          {organization.name}
-        </span>
       )}
 
-      {stores.length > 0 && (
+      {showStoreSelect && (
         <div>
           <label htmlFor="store-switcher" className="sr-only">
             Store
@@ -49,8 +51,7 @@ export default function OrganizationSwitcher() {
             value={store?.id ?? ''}
             onChange={(event) => switchStore(event.target.value)}
             aria-label="Active store"
-            disabled={stores.length === 1}
-            className="max-w-[10rem] truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:border-brand-teal focus:outline-none disabled:opacity-80 sm:max-w-[13rem]"
+            className="max-w-[10rem] truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 shadow-2xs transition hover:border-slate-300 focus:border-brand-teal focus:outline-none sm:max-w-[13rem]"
           >
             {stores.map((item) => (
               <option key={item.id} value={item.id}>

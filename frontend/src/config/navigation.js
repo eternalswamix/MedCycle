@@ -6,18 +6,13 @@ export const CORE_NAV_ITEMS = [
   { to: '/forecast', label: 'Forecasts', icon: 'forecast', permission: 'forecast.view' },
 ];
 
-export const ADMIN_NAV_ITEMS = [
-  { to: '/settings/organization', label: 'Organization', icon: 'building', permission: 'org.view' },
-  { to: '/settings/stores', label: 'Stores', icon: 'store', permission: 'store.view' },
-  { to: '/settings/team', label: 'Team & Roles', icon: 'users', permission: 'team.view' },
-];
+export const ADMIN_NAV_ITEMS = [];
 
 export const PROFILE_NAV_ITEM = { to: '/profile', label: 'Profile', icon: 'user', permission: null };
 export const SETTINGS_NAV_ITEM = { to: '/settings', label: 'Settings', icon: 'settings', permission: null };
 
 export const ALL_NAV_ITEMS = [
   ...CORE_NAV_ITEMS,
-  ...ADMIN_NAV_ITEMS,
   PROFILE_NAV_ITEM,
   SETTINGS_NAV_ITEM,
 ];

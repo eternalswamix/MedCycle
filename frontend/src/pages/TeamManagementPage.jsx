@@ -20,7 +20,7 @@ const ROLE_OPTIONS = [
   { value: 'viewer', label: 'Read-only Viewer' },
 ];
 
-export default function TeamManagementPage() {
+export default function TeamManagementPage({ embedded = false }) {
   const { organization, stores, isMultiStore, role: myRole, can } = useOrganization();
   const canManage = can('team.manage');
 
@@ -190,27 +190,45 @@ export default function TeamManagementPage() {
     }
   }
 
+  const inviteButton = canManage ? (
+    <button
+      type="button"
+      onClick={() => {
+        setInviteErr('');
+        setInviteOpen(true);
+      }}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
+    >
+      <Icon name="plus" className="h-4 w-4" />
+      Invite Member
+    </button>
+  ) : null;
+
   return (
     <>
-      <PageHeader
-        title="Team & Permissions"
-        description={`Manage staff access, store assignments, and roles for ${organization?.name}.`}
-        actions={
-          canManage && (
-            <button
-              type="button"
-              onClick={() => {
-                setInviteErr('');
-                setInviteOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
-            >
-              <Icon name="plus" className="h-4 w-4" />
-              Invite Member
-            </button>
-          )
-        }
-      />
+      {embedded ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Team & Permissions</h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {isMultiStore
+                ? `Manage staff access, store assignments, and roles for ${organization?.name}.`
+                : 'Manage staff access and roles for your pharmacy store.'}
+            </p>
+          </div>
+          {inviteButton}
+        </div>
+      ) : (
+        <PageHeader
+          title="Team & Permissions"
+          description={
+            isMultiStore
+              ? `Manage staff access, store assignments, and roles for ${organization?.name}.`
+              : 'Manage staff access and roles for your pharmacy store.'
+          }
+          actions={inviteButton}
+        />
+      )}
 
       {banner && (
         <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
@@ -244,7 +262,7 @@ export default function TeamManagementPage() {
                   <tr>
                     <th className="px-5 py-3">Member</th>
                     <th className="px-4 py-3">Role</th>
-                    <th className="px-4 py-3">Store Access</th>
+                    {isMultiStore && <th className="px-4 py-3">Store Access</th>}
                     <th className="px-4 py-3">Status</th>
                     {canManage && <th className="px-5 py-3 text-right">Actions</th>}
                   </tr>
@@ -259,11 +277,13 @@ export default function TeamManagementPage() {
                       <td className="px-4 py-3 capitalize text-slate-700">
                         {member.role.replaceAll('_', ' ')}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        {member.all_stores_access
-                          ? 'All stores'
-                          : `${member.store_ids?.length || 0} assigned store(s)`}
-                      </td>
+                      {isMultiStore && (
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {member.all_stores_access
+                            ? 'All stores'
+                            : `${member.store_ids?.length || 0} assigned store(s)`}
+                        </td>
+                      )}
                       <td className="px-4 py-3">
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
                           member.status === 'active'
@@ -302,7 +322,7 @@ export default function TeamManagementPage() {
                   <tr>
                     <th className="px-5 py-3">Email</th>
                     <th className="px-4 py-3">Role</th>
-                    <th className="px-4 py-3">Scope</th>
+                    {isMultiStore && <th className="px-4 py-3">Scope</th>}
                     <th className="px-4 py-3">Status</th>
                     {canManage && <th className="px-5 py-3 text-right">Actions</th>}
                   </tr>
@@ -312,9 +332,11 @@ export default function TeamManagementPage() {
                     <tr key={inv.id}>
                       <td className="px-5 py-3 font-medium text-slate-900">{inv.email}</td>
                       <td className="px-4 py-3 capitalize text-slate-700">{inv.role.replaceAll('_', ' ')}</td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        {inv.all_stores_access ? 'All stores' : inv.store_name || 'Assigned store'}
-                      </td>
+                      {isMultiStore && (
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {inv.all_stores_access ? 'All stores' : inv.store_name || 'Assigned store'}
+                        </td>
+                      )}
                       <td className="px-4 py-3 capitalize text-xs text-slate-600">{inv.status}</td>
                       {canManage && (
                         <td className="px-5 py-3 text-right">
@@ -456,40 +478,44 @@ export default function TeamManagementPage() {
                 ]}
                 disabled={memberSaving}
               />
-              <label className="flex items-center gap-2 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={memberForm.all_stores_access}
-                  onChange={(e) => setMemberForm((p) => ({ ...p, all_stores_access: e.target.checked }))}
-                />
-                Access to all stores
-              </label>
-              {!memberForm.all_stores_access && (
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-slate-700">Authorized stores</p>
-                  <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
-                    {stores.map((s) => {
-                      const checked = memberForm.store_ids.includes(s.id);
-                      return (
-                        <label key={s.id} className="flex items-center gap-2 text-xs text-slate-700">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              setMemberForm((p) => ({
-                                ...p,
-                                store_ids: e.target.checked
-                                  ? [...p.store_ids, s.id]
-                                  : p.store_ids.filter((id) => id !== s.id),
-                              }));
-                            }}
-                          />
-                          {s.name}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+              {isMultiStore && (
+                <>
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={memberForm.all_stores_access}
+                      onChange={(e) => setMemberForm((p) => ({ ...p, all_stores_access: e.target.checked }))}
+                    />
+                    Access to all stores
+                  </label>
+                  {!memberForm.all_stores_access && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium text-slate-700">Authorized stores</p>
+                      <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
+                        {stores.map((s) => {
+                          const checked = memberForm.store_ids.includes(s.id);
+                          return (
+                            <label key={s.id} className="flex items-center gap-2 text-xs text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setMemberForm((p) => ({
+                                    ...p,
+                                    store_ids: e.target.checked
+                                      ? [...p.store_ids, s.id]
+                                      : p.store_ids.filter((id) => id !== s.id),
+                                  }));
+                                }}
+                              />
+                              {s.name}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
               <div className="flex justify-end gap-2.5 pt-2">
                 <button type="button" onClick={() => setEditingMember(null)} disabled={memberSaving} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">Cancel</button>

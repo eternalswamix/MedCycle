@@ -6,6 +6,7 @@ import UserAvatar from '../ui/UserAvatar.jsx';
 import OrganizationSwitcher from './OrganizationSwitcher.jsx';
 import { ALL_NAV_ITEMS } from '../../config/navigation.js';
 import { useAuth } from '../../hooks/useAuth.js';
+import { useOrganization } from '../../hooks/useOrganization.js';
 import { usePreferences } from '../../hooks/usePreferences.js';
 import { prefetchRouteChunk } from '../../routes/prefetch.js';
 
@@ -37,6 +38,7 @@ export default function Header({
 }) {
   const { pathname } = useLocation();
   const { profile } = useAuth();
+  const { organization, organizations, store, stores, isMultiStore } = useOrganization();
   const { theme } = usePreferences();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const userMenuRef = useRef(null);
@@ -68,10 +70,14 @@ export default function Header({
     (item) => pathname === item.to || pathname.startsWith(`${item.to}/`)
   );
   const isRight = sidebarSide === 'right';
+  const centerTitle = isMultiStore
+    ? organization?.name
+    : (store?.name || organization?.name);
+  const hasSwitcher = organizations.length > 1 || (isMultiStore && stores.length > 1);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200/75 bg-white/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-      <div className="flex min-w-0 items-center gap-3">
+    <header className="sticky top-0 z-20 grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-slate-200/75 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/85 sm:px-6 lg:px-8">
+      <div className="flex min-w-0 items-center justify-start gap-3">
         {!isRight && (
           <SidebarToggleButton
             sidebarSide={sidebarSide}
@@ -85,8 +91,8 @@ export default function Header({
           <Logo theme={theme === 'dark' ? 'dark' : 'light'} showTagline={false} />
         </div>
 
-        <div className="hidden min-w-0 items-center gap-2 sm:flex">
-          <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
+        <div className="hidden min-w-0 items-center gap-2 lg:flex">
+          <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
             {currentPage ? currentPage.label : 'Pill Safe'}
           </p>
         </div>
@@ -105,10 +111,23 @@ export default function Header({
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+      <div className="flex min-w-0 items-center justify-center">
+        {centerTitle && (
+          <p
+            title={centerTitle}
+            className="max-w-[9.5rem] truncate text-center text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:max-w-[18rem] sm:text-[15px] md:max-w-[24rem]"
+          >
+            {centerTitle}
+          </p>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center justify-end gap-2.5 sm:gap-3">
         <OrganizationSwitcher />
 
-        <div className="hidden h-5 w-px bg-slate-200 sm:block" aria-hidden="true" />
+        {hasSwitcher && (
+          <div className="hidden h-5 w-px bg-slate-200 dark:bg-slate-700 sm:block" aria-hidden="true" />
+        )}
 
         <div className="relative" ref={userMenuRef}>
           <button

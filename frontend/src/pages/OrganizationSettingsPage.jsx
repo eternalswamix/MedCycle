@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import {
   CityInput,
   SelectInput,
@@ -236,8 +237,8 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
   );
 }
 
-export default function OrganizationSettingsPage() {
-  const { organization, can, refreshWorkspace, switchOrganization } = useOrganization();
+export default function OrganizationSettingsPage({ embedded = false }) {
+  const { organization, isMultiStore, can, refreshWorkspace, switchOrganization } = useOrganization();
   const canManage = can('org.manage');
 
   const [message, setMessage] = useState('');
@@ -316,26 +317,44 @@ export default function OrganizationSettingsPage() {
     }
   }
 
+  if (!isMultiStore) {
+    return <Navigate to="/settings" replace />;
+  }
+
+  const newOrgButton = (
+    <button
+      type="button"
+      onClick={() => {
+        setNewOrgErrors({});
+        setNewOrgServerErr('');
+        setShowNewOrgModal(true);
+      }}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+    >
+      <Icon name="plus" className="h-4 w-4" />
+      New Organization
+    </button>
+  );
+
   return (
     <>
-      <PageHeader
-        title="Organization Settings"
-        description="Manage your organization identity, regulatory numbers, and workspace details."
-        actions={
-          <button
-            type="button"
-            onClick={() => {
-              setNewOrgErrors({});
-              setNewOrgServerErr('');
-              setShowNewOrgModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
-          >
-            <Icon name="plus" className="h-4 w-4" />
-            New Organization
-          </button>
-        }
-      />
+      {embedded ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Organization Settings</h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Manage your organization identity, regulatory numbers, and workspace details.
+            </p>
+          </div>
+          {newOrgButton}
+        </div>
+      ) : (
+        <PageHeader
+          title="Organization Settings"
+          description="Manage your organization identity, regulatory numbers, and workspace details."
+          actions={newOrgButton}
+        />
+      )}
 
       {message && (
         <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">

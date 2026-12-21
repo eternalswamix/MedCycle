@@ -14,7 +14,15 @@ import { useAuth } from '../hooks/useAuth.js';
 import { useOrganization } from '../hooks/useOrganization.js';
 import { apiRequest } from '../services/api.js';
 
-function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStoreId, onSaved, onError }) {
+function ProfileDetailsForm({
+  profile,
+  organizations,
+  isMultiStore,
+  defaultOrgId,
+  defaultStoreId,
+  onSaved,
+  onError,
+}) {
   const [form, setForm] = useState({
     full_name: profile?.full_name || '',
     phone: profile?.phone || '',
@@ -96,7 +104,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
         disabled={saving}
         error={errors.phone}
       />
-      {organizations.length > 0 && (
+      {(isMultiStore || organizations.length > 1) && organizations.length > 0 && (
         <SelectInput
           name="default_organization_id"
           label="Default organization"
@@ -113,7 +121,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
           disabled={saving}
         />
       )}
-      {availableDefaultStores.length > 0 && (
+      {(isMultiStore || availableDefaultStores.length > 1) && availableDefaultStores.length > 0 && (
         <SelectInput
           name="default_store_id"
           label="Default store"
@@ -138,7 +146,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
 
 export default function ProfilePage() {
   const { profile, authUser, organizations, authError, refreshWorkspace, updatePassword, signOut } = useAuth();
-  const { organization, store, role } = useOrganization();
+  const { organization, store, isMultiStore, role } = useOrganization();
 
   const resolvedProfile = profile || (authUser ? {
     id: authUser.id,
@@ -214,6 +222,7 @@ export default function ProfilePage() {
             key={`${resolvedProfile?.id || 'profile'}:${resolvedProfile?.email || ''}:${resolvedProfile?.full_name || ''}:${resolvedProfile?.phone || ''}:${resolvedProfile?.default_organization_id || ''}:${resolvedProfile?.default_store_id || ''}`}
             profile={resolvedProfile}
             organizations={organizations}
+            isMultiStore={isMultiStore}
             defaultOrgId={organization?.id}
             defaultStoreId={store?.id}
             onSaved={async () => {
@@ -243,14 +252,23 @@ export default function ProfilePage() {
             }
           >
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Current organization</dt>
-                <dd className="font-medium text-slate-900">{organization?.name || 'None'}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Current store</dt>
-                <dd className="font-medium text-slate-900">{store?.name || 'None'}</dd>
-              </div>
+              {(isMultiStore || organizations.length > 1) ? (
+                <>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Current organization</dt>
+                    <dd className="font-medium text-slate-900">{organization?.name || 'None'}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Current store</dt>
+                    <dd className="font-medium text-slate-900">{store?.name || 'None'}</dd>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Active store</dt>
+                  <dd className="font-medium text-slate-900">{store?.name || organization?.name || 'None'}</dd>
+                </div>
+              )}
               <div className="flex justify-between">
                 <dt className="text-slate-500">Effective role</dt>
                 <dd className="font-medium capitalize text-slate-900">{role ? role.replaceAll('_', ' ') : '—'}</dd>
