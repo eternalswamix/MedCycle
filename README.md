@@ -35,9 +35,9 @@ Copy `backend/.env.example` to `backend/.env` and configure:
 ### Frontend (`frontend/.env`)
 
 Copy `frontend/.env.example` to `frontend/.env` and configure:
-- `VITE_API_BASE_URL` — Flask API base URL (`http://127.0.0.1:5000/api/v1`)
-- `VITE_SUPABASE_URL` — Supabase project URL
-- `VITE_SUPABASE_ANON_KEY` — Supabase public anon key
+- `API_BASE_URL` — Flask API base URL (`http://127.0.0.1:5000/api/v1`)
+- `SUPABASE_URL` — Supabase project URL
+- `SUPABASE_ANON_KEY` — Supabase public anon key
 
 > **Security:** Never expose `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, or `SUPABASE_JWT_SECRET` in `frontend/.env` or client code.
 
@@ -123,4 +123,4 @@ Implemented controls:
 Known limitations:
 - In-memory rate limiting resets per process and is not shared across multiple horizontal workers (use Redis-backed rate limiting when scaling out).
 - Invitation delivery returns a one-time shareable invite link when an outbound transactional email service is not configured.
-- Client-side Supabase Auth requires `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and the backend requires `SUPABASE_URL` (and/or `SUPABASE_JWT_SECRET`) configured in `.env`.
+- Client-side Supabase Auth requires `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and the backend requires `SUPABASE_URL` (and/or `SUPABASE_JWT_SECRET`) configured in `.env`.

@@ -112,7 +112,7 @@ export default function LoginPage() {
         <NoticeBanner variant="warning" title="Configuration required" className="mb-5">
           {configError || (
             <>
-              Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in{' '}
+              Set <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> in{' '}
               <code>frontend/.env</code> to enable authentication.
             </>
           )}

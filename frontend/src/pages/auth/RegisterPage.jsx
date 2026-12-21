@@ -299,7 +299,7 @@ export default function RegisterPage() {
         <NoticeBanner variant="warning" title="Configuration required" className="mb-4">
           {configError || (
             <>
-              Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in{' '}
+              Set <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> in{' '}
               <code>frontend/.env</code> before registering.
             </>
           )}
