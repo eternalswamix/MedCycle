@@ -215,7 +215,8 @@ export default function StoreManagementPage({ embedded = false }) {
   }
 
   const visibleStores = isMultiStore ? stores : stores.slice(0, 1);
-  const showAddBranchButton = canManage && (isMultiStore || stores.length === 0);
+  const showAddBranchButton =
+    canManage && (isMultiStore || (!loading && !error && stores.length === 0));
   const storeActionButton = showAddBranchButton ? (
     <button
       type="button"
@@ -232,10 +233,10 @@ export default function StoreManagementPage({ embedded = false }) {
       {embedded ? (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               {isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
             </h2>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
               {isMultiStore
                 ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
                 : `Manage address, contact details, and regulatory numbers for ${activeStore?.name || organization?.name}.`}
