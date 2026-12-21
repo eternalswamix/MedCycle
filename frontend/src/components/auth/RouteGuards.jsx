@@ -51,8 +51,8 @@ export function PublicOnlyRoute() {
     return <Navigate to="/reset-password" replace />;
   }
 
-  if (isAuthenticated && !needsOnboarding) {
-    return <Navigate to="/dashboard" replace />;
+  if (isAuthenticated && hasWorkspace) {
+    return <Navigate to={needsOnboarding ? '/onboarding' : '/dashboard'} replace />;
   }
 
   return <Outlet />;

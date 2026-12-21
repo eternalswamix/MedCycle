@@ -17,6 +17,7 @@ const SESSION_CACHE_PREFIX = 'mc_get_v1:';
 const WARM_COOLDOWN_MS = 60_000;
 const COLD_START_STATUS_CODES = new Set([502, 503, 504]);
 const COLD_START_RETRY_DELAYS_MS = [2500, 5000];
+const REQUEST_TIMEOUT_MS = 20_000;
 
 let cachedSessionToken = null;
 let cachedTokenExpiresAtMs = 0;
@@ -121,8 +122,26 @@ async function fetchWithColdStartRetry(url, fetchInit, { retryColdStart, signal 
   const maxAttempts = retryColdStart ? COLD_START_RETRY_DELAYS_MS.length + 1 : 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => attemptController.abort();
+    if (signal) {
+      signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, REQUEST_TIMEOUT_MS);
+
     try {
-      const response = await fetch(url, fetchInit);
+      const response = await fetch(url, {
+        ...fetchInit,
+        signal: attemptController.signal,
+      });
       if (
         !COLD_START_STATUS_CODES.has(response.status) ||
         attempt === maxAttempts - 1
@@ -130,14 +149,21 @@ async function fetchWithColdStartRetry(url, fetchInit, { retryColdStart, signal 
         return response;
       }
     } catch (err) {
-      if (err?.name === 'AbortError') {
+      if (err?.name === 'AbortError' && !timedOut) {
         throw err;
       }
       if (attempt === maxAttempts - 1) {
         throw new ApiError(
-          'Unable to reach the Pill Safe server. It may be waking up—please wait a few seconds and try again.',
-          { status: 0, code: 'NETWORK_ERROR' }
+          timedOut
+            ? 'The Pill Safe server took too long to respond. Please try again.'
+            : 'Unable to reach the Pill Safe server. It may be waking up—please wait a few seconds and try again.',
+          { status: 0, code: timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR' }
         );
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (signal) {
+        signal.removeEventListener('abort', onParentAbort);
       }
     }
 
