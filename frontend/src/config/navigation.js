@@ -10,7 +10,8 @@ export const ADMIN_NAV_ITEMS = [
   { to: '/settings/organization', label: 'Organization', icon: 'building', permission: 'org.view' },
   { to: '/settings/stores', label: 'Stores', icon: 'store', permission: 'store.view' },
   { to: '/settings/team', label: 'Team & Roles', icon: 'users', permission: 'team.view' },
-  { to: '/profile', label: 'Profile', icon: 'user', permission: null },
 ];
 
-export const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
+export const PROFILE_NAV_ITEM = { to: '/profile', label: 'Profile', icon: 'user', permission: null };
+
+export const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS, PROFILE_NAV_ITEM];
