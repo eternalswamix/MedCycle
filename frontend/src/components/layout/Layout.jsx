@@ -4,9 +4,9 @@ import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
+import { usePreferences } from '../../hooks/usePreferences.js';
 
 const SIDEBAR_OPEN_KEY = 'medicycle.sidebar.open';
-const SIDEBAR_SIDE_KEY = 'medicycle.sidebar.side';
 
 function readBoolPref(key, fallback) {
   try {
@@ -19,20 +19,11 @@ function readBoolPref(key, fallback) {
   }
 }
 
-function readSidePref() {
-  try {
-    const val = window.localStorage.getItem(SIDEBAR_SIDE_KEY);
-    return val === 'right' ? 'right' : 'left';
-  } catch {
-    return 'left';
-  }
-}
-
 export default function Layout() {
   const { authError } = useAuth();
+  const { sidebarSide, toggleSidebarSide } = usePreferences();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDesktopOpen, setIsDesktopOpen] = useState(() => readBoolPref(SIDEBAR_OPEN_KEY, true));
-  const [sidebarSide, setSidebarSideState] = useState(() => readSidePref());
   const [isCommandOpen, setIsCommandOpen] = useState(false);
 
   const toggleSidebar = useCallback(() => {
@@ -52,28 +43,6 @@ export default function Layout() {
   }, []);
 
   const closeMobileSidebar = useCallback(() => setIsMobileOpen(false), []);
-
-  const setSidebarSide = useCallback((nextSide) => {
-    const normalized = nextSide === 'right' ? 'right' : 'left';
-    setSidebarSideState(normalized);
-    try {
-      window.localStorage.setItem(SIDEBAR_SIDE_KEY, normalized);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  const toggleSidebarSide = useCallback(() => {
-    setSidebarSideState((prev) => {
-      const next = prev === 'right' ? 'left' : 'right';
-      try {
-        window.localStorage.setItem(SIDEBAR_SIDE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  }, []);
 
   const openCommand = useCallback(() => setIsCommandOpen(true), []);
   const closeCommand = useCallback(() => setIsCommandOpen(false), []);
@@ -126,7 +95,6 @@ export default function Layout() {
         isDesktopOpen={isDesktopOpen}
         side={sidebarSide}
         onCloseMobile={closeMobileSidebar}
-        onChangeSide={setSidebarSide}
       />
 
       <div className={`transition-[padding] duration-200 ${contentOffsetClass}`}>

@@ -8,6 +8,7 @@ const ROUTE_IMPORTERS = {
   '/settings/stores': () => import('../pages/StoreManagementPage.jsx'),
   '/settings/team': () => import('../pages/TeamManagementPage.jsx'),
   '/profile': () => import('../pages/ProfilePage.jsx'),
+  '/settings': () => import('../pages/SettingsPage.jsx'),
 };
 
 const prefetchedPaths = new Set();
