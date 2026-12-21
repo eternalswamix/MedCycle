@@ -14,7 +14,7 @@ export default function CommandPalette({
   onToggleSidebarSide,
 }) {
   const navigate = useNavigate();
-  const { can, stores, switchStore, store } = useOrganization();
+  const { can, stores, switchStore, store, isMultiStore } = useOrganization();
   const { theme, toggleTheme } = usePreferences();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -32,8 +32,50 @@ export default function CommandPalette({
       onHover: () => prefetchRouteChunk(item.to),
     }));
 
+    const settingsSections = [
+      ...(can('store.view')
+        ? [
+            {
+              id: 'settings:stores',
+              group: 'Settings',
+              label: isMultiStore ? 'Stores & Branches' : 'Store Details',
+              subtitle: '/settings?tab=stores',
+              icon: 'store',
+              onSelect: () => navigate('/settings?tab=stores'),
+              onHover: () => prefetchRouteChunk('/settings'),
+            },
+          ]
+        : []),
+      ...(can('team.view')
+        ? [
+            {
+              id: 'settings:team',
+              group: 'Settings',
+              label: 'Team & Roles',
+              subtitle: '/settings?tab=team',
+              icon: 'users',
+              onSelect: () => navigate('/settings?tab=team'),
+              onHover: () => prefetchRouteChunk('/settings'),
+            },
+          ]
+        : []),
+      ...(isMultiStore && can('org.view')
+        ? [
+            {
+              id: 'settings:organization',
+              group: 'Settings',
+              label: 'Organization Settings',
+              subtitle: '/settings?tab=organization',
+              icon: 'building',
+              onSelect: () => navigate('/settings?tab=organization'),
+              onHover: () => prefetchRouteChunk('/settings'),
+            },
+          ]
+        : []),
+    ];
+
     const branchItems =
-      stores.length > 1
+      isMultiStore && stores.length > 1
         ? stores.map((s) => ({
             id: `store:${s.id}`,
             group: 'Switch Store',
@@ -82,7 +124,7 @@ export default function CommandPalette({
       },
     ];
 
-    const all = [...pages, ...branchItems, ...layoutItems];
+    const all = [...pages, ...settingsSections, ...branchItems, ...layoutItems];
     const q = query.trim().toLowerCase();
     if (!q) return all;
     return all.filter(
@@ -93,6 +135,7 @@ export default function CommandPalette({
     );
   }, [
     can,
+    isMultiStore,
     navigate,
     onToggleSidebar,
     onToggleSidebarSide,

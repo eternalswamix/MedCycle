@@ -58,7 +58,7 @@ export default function Sidebar({
   side = 'left',
   onCloseMobile,
 }) {
-  const { organization, store, can } = useOrganization();
+  const { organization, store, isMultiStore, can } = useOrganization();
 
   const visibleCore = CORE_NAV_ITEMS.filter(
     (item) => !item.permission || can(item.permission)
@@ -104,7 +104,7 @@ export default function Sidebar({
           <NavSection title="Workspace" items={visibleAdmin} side={side} onCloseMobile={onCloseMobile} />
         </nav>
 
-        {organization && (
+        {(organization || store) && (
           <div className="border-t border-white/10 bg-black/15 px-4 py-3">
             <div className="flex items-center gap-2">
               <span
@@ -112,10 +112,10 @@ export default function Sidebar({
                 className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
               />
               <p className="truncate text-xs font-semibold text-white">
-                {organization.name}
+                {isMultiStore ? organization?.name : (store?.name || organization?.name)}
               </p>
             </div>
-            {store && (
+            {isMultiStore && store && (
               <p className="mt-1 truncate pl-4 text-[11px] text-slate-400">
                 {store.name}
               </p>
