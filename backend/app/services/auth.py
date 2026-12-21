@@ -5,12 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import wraps
 import threading
+import time
 from typing import Any
+from urllib.parse import urlparse
 import uuid
 
 from flask import current_app, g, jsonify, request
 import jwt
-from jwt import PyJWKClient
+from jwt import PyJWKSet
+import requests
 
 from app.extensions import db
 from app.models import Profile
@@ -25,17 +28,109 @@ class AuthenticatedUser:
     metadata: dict[str, Any]
 
 
-_jwk_clients_lock = threading.Lock()
-_jwk_clients: dict[str, PyJWKClient] = {}
+_jwks_caches_lock = threading.Lock()
+_jwks_caches: dict[str, "_JwksCache"] = {}
 
 
-def _get_jwk_client(jwks_url: str) -> PyJWKClient:
-    with _jwk_clients_lock:
-        client = _jwk_clients.get(jwks_url)
-        if client is None:
-            client = PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)
-            _jwk_clients[jwks_url] = client
-        return client
+class _JwksCache:
+    """Thread-safe, bounded-timeout JWKS cache that never holds locks over network I/O."""
+
+    def __init__(self, jwks_url: str, lifespan: float = 3600.0, cooldown: float = 30.0) -> None:
+        scheme = urlparse(jwks_url).scheme.lower()
+        if scheme not in ("http", "https"):
+            raise ValueError(f"Unsupported JWKS URI scheme: {scheme!r}")
+        self.jwks_url = jwks_url
+        self.lifespan = lifespan
+        self.cooldown = cooldown
+        self._lock = threading.Lock()
+        self._keys_by_kid: dict[str, Any] = {}
+        self._fetched_at: float = 0.0
+        self._last_refresh_attempt: float = 0.0
+        self._refresh_event: threading.Event | None = None
+
+    def _fetch_jwks(self) -> dict[str, Any]:
+        resp = requests.get(
+            self.jwks_url,
+            headers={"Accept": "application/json"},
+            timeout=(2.5, 4.0),
+            allow_redirects=False,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        if not isinstance(payload, dict):
+            raise ValueError("JWKS endpoint did not return a JSON object")
+        jwk_set = PyJWKSet.from_dict(payload)
+        parsed: dict[str, Any] = {}
+        for jwk_key in jwk_set.keys:
+            if getattr(jwk_key, "public_key_use", None) in ("sig", None) and jwk_key.key_id:
+                parsed[jwk_key.key_id] = jwk_key.key
+        if not parsed:
+            raise ValueError("JWKS endpoint did not contain any signing keys")
+        return parsed
+
+    def refresh(self, force: bool = False) -> dict[str, Any]:
+        wait_event: threading.Event | None = None
+        should_fetch = False
+        now = time.monotonic()
+
+        with self._lock:
+            if self._refresh_event is not None:
+                wait_event = self._refresh_event
+            else:
+                fresh = bool(self._keys_by_kid) and (now - self._fetched_at < self.lifespan)
+                in_cooldown = self._last_refresh_attempt > 0 and (now - self._last_refresh_attempt < self.cooldown)
+                if (not fresh and not in_cooldown) or (force and not in_cooldown):
+                    self._last_refresh_attempt = now
+                    self._refresh_event = threading.Event()
+                    should_fetch = True
+
+        if wait_event is not None:
+            wait_event.wait(timeout=7.0)
+            with self._lock:
+                return dict(self._keys_by_kid)
+
+        if not should_fetch:
+            with self._lock:
+                return dict(self._keys_by_kid)
+
+        try:
+            parsed = self._fetch_jwks()
+            with self._lock:
+                self._keys_by_kid = parsed
+                self._fetched_at = time.monotonic()
+                return dict(self._keys_by_kid)
+        finally:
+            with self._lock:
+                ev = self._refresh_event
+                self._refresh_event = None
+                if ev is not None:
+                    ev.set()
+
+    def get_signing_key(self, kid: str | None) -> Any:
+        if not kid or not isinstance(kid, str):
+            raise jwt.InvalidTokenError("Token key identifier (kid) is missing")
+
+        now = time.monotonic()
+        with self._lock:
+            key = self._keys_by_kid.get(kid)
+            is_fresh = bool(self._keys_by_kid) and (now - self._fetched_at < self.lifespan)
+        if key is not None and is_fresh:
+            return key
+
+        keys = self.refresh(force=(key is None))
+        resolved = keys.get(kid)
+        if resolved is None:
+            raise jwt.InvalidTokenError(f'Unable to find signing key for kid "{kid}"')
+        return resolved
+
+
+def _get_jwks_cache(jwks_url: str) -> _JwksCache:
+    with _jwks_caches_lock:
+        cache = _jwks_caches.get(jwks_url)
+        if cache is None:
+            cache = _JwksCache(jwks_url, lifespan=3600.0, cooldown=30.0)
+            _jwks_caches[jwks_url] = cache
+        return cache
 
 
 def _auth_error(message: str, code: str = "UNAUTHORIZED", status_code: int = 401):
@@ -104,8 +199,8 @@ def verify_supabase_jwt(token: str) -> tuple[dict[str, Any] | None, str | None]:
             if custom_public_key:
                 signing_key = custom_public_key
             elif jwks_url:
-                jwk_client = _get_jwk_client(jwks_url)
-                signing_key = jwk_client.get_signing_key_from_jwt(token).key
+                jwks_cache = _get_jwks_cache(jwks_url)
+                signing_key = jwks_cache.get_signing_key(header.get("kid"))
             else:
                 return None, "Server JWKS endpoint is not configured"
 
@@ -188,8 +283,8 @@ def warm_jwks_cache(supabase_url: str | None, jwks_url: str | None = None) -> No
     if not target_url:
         return
     try:
-        client = _get_jwk_client(target_url)
-        client.get_signing_keys()
+        cache = _get_jwks_cache(target_url)
+        cache.refresh()
     except Exception:
         pass
 
