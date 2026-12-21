@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthContext } from './AuthContext.js';
 import { isSupabaseConfigured, supabase, supabaseConfigError } from '../lib/supabase.js';
-import { apiRequest, clearApiCache, setUnauthorizedHandler } from '../services/api.js';
+import { apiRequest, clearApiCache, setUnauthorizedHandler, warmBackend } from '../services/api.js';
 
 function readCachedWorkspace(userId) {
   if (!userId) return null;
@@ -65,6 +65,7 @@ export default function AuthProvider({ children }) {
             method: 'POST',
             accessToken: activeSession.access_token,
             body: JSON.stringify(pendingOnboarding),
+            retryOnColdStart: true,
             signal,
           });
           data = regRes.data;
@@ -122,6 +123,10 @@ export default function AuthProvider({ children }) {
       setAuthError('Your session has expired. Please sign in again.');
     });
     return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    warmBackend();
   }, []);
 
   useEffect(() => {
@@ -243,6 +248,16 @@ export default function AuthProvider({ children }) {
       throw new Error(error.message);
     }
 
+    if (
+      !data.session &&
+      Array.isArray(data.user?.identities) &&
+      data.user.identities.length === 0
+    ) {
+      throw new Error(
+        'An account with this email already exists. Please sign in or reset your password.'
+      );
+    }
+
     if (data.session) {
       activeSessionRef.current = data.session;
       setSession(data.session);
@@ -250,6 +265,7 @@ export default function AuthProvider({ children }) {
         method: 'POST',
         accessToken: data.session.access_token,
         body: JSON.stringify(onboardingPayload),
+        retryOnColdStart: true,
       });
       await supabase.auth.updateUser({ data: { pending_onboarding: null } });
       workspaceRef.current = regRes.data;
@@ -268,6 +284,7 @@ export default function AuthProvider({ children }) {
       method: 'POST',
       accessToken: session.access_token,
       body: JSON.stringify(onboardingPayload),
+      retryOnColdStart: true,
     });
     if (supabase) {
       await supabase.auth.updateUser({ data: { pending_onboarding: null } });
