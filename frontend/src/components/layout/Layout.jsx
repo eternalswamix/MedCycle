@@ -53,19 +53,6 @@ export default function Layout() {
 
   const closeMobileSidebar = useCallback(() => setIsMobileOpen(false), []);
 
-  const closeSidebar = useCallback(() => {
-    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-      setIsDesktopOpen(false);
-      try {
-        window.localStorage.setItem(SIDEBAR_OPEN_KEY, 'false');
-      } catch {
-        // Ignore storage errors
-      }
-    } else {
-      setIsMobileOpen(false);
-    }
-  }, []);
-
   const setSidebarSide = useCallback((nextSide) => {
     const normalized = nextSide === 'right' ? 'right' : 'left';
     setSidebarSideState(normalized);
@@ -139,7 +126,6 @@ export default function Layout() {
         isDesktopOpen={isDesktopOpen}
         side={sidebarSide}
         onCloseMobile={closeMobileSidebar}
-        onClose={closeSidebar}
         onChangeSide={setSidebarSide}
       />
 
