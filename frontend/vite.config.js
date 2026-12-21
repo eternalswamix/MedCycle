@@ -9,12 +9,20 @@ const LOCAL_BACKEND_ORIGIN = 'http://127.0.0.1:5000'
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const proxyTarget =
-    env.VITE_DEV_PROXY_TARGET ||
+    process.env.DEV_PROXY_TARGET ||
+    env.DEV_PROXY_TARGET ||
     (mode === 'production' ? PRODUCTION_BACKEND_ORIGIN : LOCAL_BACKEND_ORIGIN)
 
-  if (command === 'build' && !process.env.VITE_API_BASE_URL && !env.VITE_API_BASE_URL) {
-    process.env.VITE_API_BASE_URL = `${PRODUCTION_BACKEND_ORIGIN}/api/v1`
-  }
+  const apiBaseUrl = (
+    process.env.API_BASE_URL ||
+    env.API_BASE_URL ||
+    (command === 'build'
+      ? `${PRODUCTION_BACKEND_ORIGIN}/api/v1`
+      : `${LOCAL_BACKEND_ORIGIN}/api/v1`)
+  ).trim()
+
+  const supabaseUrl = (process.env.SUPABASE_URL || env.SUPABASE_URL || '').trim()
+  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim()
 
   return {
     devtools: {
@@ -24,6 +32,11 @@ export default defineConfig(({ command, mode }) => {
       react(),
       tailwindcss(),
     ],
+    define: {
+      'import.meta.env.API_BASE_URL': JSON.stringify(apiBaseUrl),
+      'import.meta.env.SUPABASE_URL': JSON.stringify(supabaseUrl),
+      'import.meta.env.SUPABASE_ANON_KEY': JSON.stringify(supabaseAnonKey),
+    },
     build: {
       rollupOptions: {
         output: {
