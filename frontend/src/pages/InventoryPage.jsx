@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DateInput,
   NumberInput,
@@ -8,32 +9,13 @@ import {
   validateNumberField,
   validateRequired,
 } from '../components/forms/index.js';
+import MedicineModal from '../components/inventory/MedicineModal.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import Panel from '../components/ui/Panel.jsx';
 import { TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { useOrganization } from '../hooks/useOrganization.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
-
-const DOSAGE_FORMS = ['tablet', 'capsule', 'syrup', 'injection', 'cream', 'ointment', 'drops', 'inhaler', 'powder', 'other'];
-const UNIT_TYPES = ['tablet', 'capsule', 'bottle', 'vial', 'strip', 'piece', 'pack', 'tube', 'sachet', 'ampoule'];
-const STORAGE_OPTIONS = [
-  { value: 'room_temp', label: 'Room temperature' },
-  { value: 'refrigerated', label: 'Refrigerated (2–8 °C)' },
-  { value: 'frozen', label: 'Frozen' },
-];
-
-const INITIAL_MED_FORM = {
-  name: '',
-  generic_name: '',
-  dosage_form: 'tablet',
-  strength: '',
-  category: '',
-  unit_type: 'tablet',
-  storage_condition: 'room_temp',
-  unit_cost: '0',
-  reorder_lead_time_days: '7',
-};
 
 const INITIAL_SALE_FORM = {
   medicine_id: '',
@@ -66,8 +48,6 @@ export default function InventoryPage() {
   // Medicine modal state (create or edit)
   const [medModalOpen, setMedModalOpen] = useState(false);
   const [editingMedicine, setEditingMedicine] = useState(null);
-  const [medForm, setMedForm] = useState(INITIAL_MED_FORM);
-  const [medErrors, setMedErrors] = useState({});
   const [medServerError, setMedServerError] = useState('');
   const [medSaving, setMedSaving] = useState(false);
 
@@ -137,61 +117,22 @@ export default function InventoryPage() {
 
   function openCreateMedicine() {
     setEditingMedicine(null);
-    setMedForm(INITIAL_MED_FORM);
-    setMedErrors({});
     setMedServerError('');
     setMedModalOpen(true);
   }
 
   function openEditMedicine(med) {
     setEditingMedicine(med);
-    setMedForm({
-      name: med.name || '',
-      generic_name: med.generic_name || '',
-      dosage_form: med.dosage_form || 'tablet',
-      strength: med.strength || '',
-      category: med.category || '',
-      unit_type: med.unit_type || 'tablet',
-      storage_condition: med.storage_condition || 'room_temp',
-      unit_cost: String(med.unit_cost ?? 0),
-      reorder_lead_time_days: String(med.reorder_lead_time_days ?? 7),
-    });
-    setMedErrors({});
     setMedServerError('');
     setMedModalOpen(true);
   }
 
-  async function handleSaveMedicine(event) {
-    event.preventDefault();
+  async function handleSaveMedicine(payload) {
     if (medSaving) return;
 
-    const nextErr = {
-      name: validateRequired(medForm.name, 'Medicine name'),
-      generic_name: validateRequired(medForm.generic_name, 'Generic name'),
-      strength: validateRequired(medForm.strength, 'Strength'),
-      unit_cost: validateNumberField(medForm.unit_cost, 'Unit cost', { min: 0 }),
-      reorder_lead_time_days: validateNumberField(
-        medForm.reorder_lead_time_days,
-        'Reorder lead time',
-        { integer: true, min: 1, max: 365 }
-      ),
-    };
-    setMedErrors(nextErr);
     setMedServerError('');
-    if (Object.values(nextErr).some(Boolean)) return;
-
     setMedSaving(true);
     try {
-      const payload = {
-        ...medForm,
-        name: medForm.name.trim(),
-        generic_name: medForm.generic_name.trim(),
-        strength: medForm.strength.trim(),
-        category: medForm.category.trim() || null,
-        unit_cost: Number(medForm.unit_cost),
-        reorder_lead_time_days: Number(medForm.reorder_lead_time_days),
-      };
-
       if (editingMedicine) {
         await apiRequest(`/medicines/${editingMedicine.id}`, {
           method: 'PUT',
@@ -444,157 +385,31 @@ export default function InventoryPage() {
         )}
       </Panel>
 
-      {medModalOpen && (
+      <MedicineModal
+        key={`${medModalOpen}:${editingMedicine?.id || 'new'}`}
+        isOpen={medModalOpen}
+        editingMedicine={editingMedicine}
+        existingMedicines={medicines}
+        existingCategories={categories}
+        saving={medSaving}
+        serverError={medServerError}
+        onClose={() => setMedModalOpen(false)}
+        onSave={handleSaveMedicine}
+      />
+
+      {saleModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="med-modal-title"
-        >
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id="med-modal-title" className="text-lg font-semibold text-slate-900">
-                {editingMedicine ? 'Edit Medicine' : 'Add Medicine'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => !medSaving && setMedModalOpen(false)}
-                aria-label="Close modal"
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <Icon name="close" className="h-5 w-5" />
-              </button>
-            </div>
-
-            {medServerError && (
-              <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {medServerError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveMedicine} noValidate className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                name="name"
-                label="Brand / display name"
-                value={medForm.name}
-                onChange={(e) => setMedForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Paracetamol 500mg"
-                required
-                disabled={medSaving}
-                error={medErrors.name}
-              />
-              <TextInput
-                name="generic_name"
-                label="Generic name"
-                value={medForm.generic_name}
-                onChange={(e) => setMedForm((p) => ({ ...p, generic_name: e.target.value }))}
-                placeholder="Paracetamol"
-                required
-                disabled={medSaving}
-                error={medErrors.generic_name}
-              />
-              <SelectInput
-                name="dosage_form"
-                label="Dosage form"
-                value={medForm.dosage_form}
-                onChange={(e) => setMedForm((p) => ({ ...p, dosage_form: e.target.value }))}
-                options={DOSAGE_FORMS}
-                required
-                disabled={medSaving}
-              />
-              <TextInput
-                name="strength"
-                label="Strength"
-                value={medForm.strength}
-                onChange={(e) => setMedForm((p) => ({ ...p, strength: e.target.value }))}
-                placeholder="500mg"
-                maxLength={50}
-                required
-                disabled={medSaving}
-                error={medErrors.strength}
-              />
-              <TextInput
-                name="category"
-                label="Category"
-                value={medForm.category}
-                onChange={(e) => setMedForm((p) => ({ ...p, category: e.target.value }))}
-                placeholder="Analgesic"
-                maxLength={60}
-                disabled={medSaving}
-              />
-              <SelectInput
-                name="unit_type"
-                label="Dispensing unit"
-                value={medForm.unit_type}
-                onChange={(e) => setMedForm((p) => ({ ...p, unit_type: e.target.value }))}
-                options={UNIT_TYPES}
-                required
-                disabled={medSaving}
-              />
-              <SelectInput
-                name="storage_condition"
-                label="Storage condition"
-                value={medForm.storage_condition}
-                onChange={(e) => setMedForm((p) => ({ ...p, storage_condition: e.target.value }))}
-                options={STORAGE_OPTIONS}
-                disabled={medSaving}
-              />
-              <NumberInput
-                name="unit_cost"
-                label="Unit cost"
-                prefix="₹"
-                min={0}
-                step="0.01"
-                value={medForm.unit_cost}
-                onChange={(e) => setMedForm((p) => ({ ...p, unit_cost: e.target.value }))}
-                required
-                disabled={medSaving}
-                error={medErrors.unit_cost}
-              />
-              <NumberInput
-                name="reorder_lead_time_days"
-                label="Reorder lead time"
-                integerOnly
-                min={1}
-                max={365}
-                suffix="days"
-                value={medForm.reorder_lead_time_days}
-                onChange={(e) => setMedForm((p) => ({ ...p, reorder_lead_time_days: e.target.value }))}
-                required
-                disabled={medSaving}
-                error={medErrors.reorder_lead_time_days}
-              />
-
-              <div className="flex justify-end gap-2.5 pt-2 sm:col-span-2">
-                <button
-                  type="button"
-                  onClick={() => setMedModalOpen(false)}
-                  disabled={medSaving}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={medSaving}
-                  className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white hover:bg-brand-navy/90 disabled:opacity-50"
-                >
-                  {medSaving ? 'Saving...' : editingMedicine ? 'Save Changes' : 'Add Medicine'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {saleModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-labelledby="sale-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !saleSaving) {
+              setSaleModalOpen(false);
+            }
+          }}
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between">
               <h2 id="sale-modal-title" className="text-lg font-semibold text-slate-900">
                 Record Dispensing or Stock Adjustment
@@ -702,7 +517,8 @@ export default function InventoryPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
