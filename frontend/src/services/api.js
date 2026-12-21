@@ -1,7 +1,11 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase.js';
 
+const PRODUCTION_API_BASE_URL = 'https://pillsafe-qwem.onrender.com/api/v1';
+const DEVELOPMENT_API_BASE_URL = 'http://127.0.0.1:5000/api/v1';
+
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000/api/v1'
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? PRODUCTION_API_BASE_URL : DEVELOPMENT_API_BASE_URL)
 ).replace(/\/+$/, '');
 
 let unauthorizedHandler = null;
