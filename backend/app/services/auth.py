@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import wraps
+import json
+import logging
 import threading
 import time
 from typing import Any
@@ -30,6 +32,7 @@ class AuthenticatedUser:
 
 _jwks_caches_lock = threading.Lock()
 _jwks_caches: dict[str, "_JwksCache"] = {}
+_logger = logging.getLogger("app")
 
 
 class _JwksCache:
@@ -47,16 +50,23 @@ class _JwksCache:
         self._fetched_at: float = 0.0
         self._last_refresh_attempt: float = 0.0
         self._refresh_event: threading.Event | None = None
+        self._refresh_deadline: float = 0.0
 
     def _fetch_jwks(self) -> dict[str, Any]:
-        resp = requests.get(
+        started = time.monotonic()
+        _logger.info("jwks_fetch_start url=%s", self.jwks_url)
+        with requests.get(
             self.jwks_url,
-            headers={"Accept": "application/json"},
+            headers={
+                "Accept": "application/json",
+                "Accept-Encoding": "identity",
+                "Connection": "close",
+            },
             timeout=(2.5, 4.0),
             allow_redirects=False,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
+        ) as resp:
+            resp.raise_for_status()
+            payload = json.loads(resp.content.decode("utf-8"))
         if not isinstance(payload, dict):
             raise ValueError("JWKS endpoint did not return a JSON object")
         jwk_set = PyJWKSet.from_dict(payload)
@@ -66,30 +76,42 @@ class _JwksCache:
                 parsed[jwk_key.key_id] = jwk_key.key
         if not parsed:
             raise ValueError("JWKS endpoint did not contain any signing keys")
+        _logger.info(
+            "jwks_fetch_ok kids=%d elapsed_ms=%.1f",
+            len(parsed),
+            (time.monotonic() - started) * 1000,
+        )
         return parsed
 
     def refresh(self, force: bool = False) -> dict[str, Any]:
         wait_event: threading.Event | None = None
-        should_fetch = False
+        my_event: threading.Event | None = None
         now = time.monotonic()
 
         with self._lock:
-            if self._refresh_event is not None:
+            if self._refresh_event is not None and now < self._refresh_deadline:
                 wait_event = self._refresh_event
             else:
+                if self._refresh_event is not None:
+                    self._refresh_event.set()
+                    self._refresh_event = None
                 fresh = bool(self._keys_by_kid) and (now - self._fetched_at < self.lifespan)
-                in_cooldown = self._last_refresh_attempt > 0 and (now - self._last_refresh_attempt < self.cooldown)
+                in_cooldown = (
+                    self._last_refresh_attempt > 0
+                    and (now - self._last_refresh_attempt < self.cooldown)
+                )
                 if (not fresh and not in_cooldown) or (force and not in_cooldown):
                     self._last_refresh_attempt = now
-                    self._refresh_event = threading.Event()
-                    should_fetch = True
+                    my_event = threading.Event()
+                    self._refresh_event = my_event
+                    self._refresh_deadline = now + 8.0
 
         if wait_event is not None:
             wait_event.wait(timeout=7.0)
             with self._lock:
                 return dict(self._keys_by_kid)
 
-        if not should_fetch:
+        if my_event is None:
             with self._lock:
                 return dict(self._keys_by_kid)
 
@@ -99,12 +121,15 @@ class _JwksCache:
                 self._keys_by_kid = parsed
                 self._fetched_at = time.monotonic()
                 return dict(self._keys_by_kid)
+        except Exception as exc:
+            _logger.warning("jwks_fetch_failed err_type=%s err=%s", type(exc).__name__, exc)
+            raise
         finally:
             with self._lock:
-                ev = self._refresh_event
-                self._refresh_event = None
-                if ev is not None:
-                    ev.set()
+                if self._refresh_event is my_event:
+                    self._refresh_event = None
+                    self._refresh_deadline = 0.0
+                my_event.set()
 
     def get_signing_key(self, kid: str | None) -> Any:
         if not kid or not isinstance(kid, str):
@@ -169,6 +194,7 @@ def verify_supabase_jwt(token: str) -> tuple[dict[str, Any] | None, str | None]:
 
     decode_kwargs: dict[str, Any] = {
         "audience": expected_audience,
+        "leeway": 15,
         "options": {
             "require": ["exp", "sub"],
             "verify_exp": True,
@@ -218,9 +244,11 @@ def verify_supabase_jwt(token: str) -> tuple[dict[str, Any] | None, str | None]:
         return None, "Invalid token audience"
     except jwt.InvalidIssuerError:
         return None, "Invalid token issuer"
-    except jwt.InvalidTokenError:
+    except jwt.InvalidTokenError as exc:
+        _logger.warning("jwt_invalid_token err_type=%s err=%s", type(exc).__name__, exc)
         return None, "Invalid authentication token"
-    except Exception:
+    except Exception as exc:
+        _logger.warning("jwt_verify_error err_type=%s err=%s", type(exc).__name__, exc)
         return None, "Unable to verify authentication token"
 
     sub = payload.get("sub")

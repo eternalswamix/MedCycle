@@ -75,18 +75,23 @@ def create_app(test_config=None):
         and app.config.get("SQLALCHEMY_DATABASE_URI")
         and (not app.debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true")
     )
-    if should_warm:
+    warm_state_lock = threading.Lock()
+    warm_started = False
+
+    def _trigger_post_boot_warm():
+        nonlocal warm_started
+        if not should_warm or warm_started:
+            return
+        with warm_state_lock:
+            if warm_started:
+                return
+            warm_started = True
+
         def _warm_backend_connections():
-            jwks_thread = threading.Thread(
-                target=warm_jwks_cache,
-                args=(
-                    app.config.get("SUPABASE_URL"),
-                    app.config.get("SUPABASE_JWKS_URL"),
-                ),
-                daemon=True,
-                name="mc-jwks-warm",
+            warm_jwks_cache(
+                app.config.get("SUPABASE_URL"),
+                app.config.get("SUPABASE_JWKS_URL"),
             )
-            jwks_thread.start()
             warm_startup_caches(app)
             with app.app_context():
                 try:
@@ -99,6 +104,7 @@ def create_app(test_config=None):
 
     @app.before_request
     def _before_request():
+        _trigger_post_boot_warm()
         g.request_start_time = time.monotonic()
         g.request_id = str(uuid.uuid4())
         g.current_user = None
