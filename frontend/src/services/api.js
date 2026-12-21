@@ -14,9 +14,14 @@ const inflightRequests = new Map();
 const prefetchedWorkspaces = new Set();
 const GET_CACHE_TTL_MS = 45_000;
 const SESSION_CACHE_PREFIX = 'mc_get_v1:';
+const WARM_COOLDOWN_MS = 60_000;
+const COLD_START_STATUS_CODES = new Set([502, 503, 504]);
+const COLD_START_RETRY_DELAYS_MS = [2500, 5000];
 
 let cachedSessionToken = null;
 let cachedTokenExpiresAtMs = 0;
+let lastWarmAtMs = 0;
+let warmInflightPromise = null;
 
 if (isSupabaseConfigured && supabase) {
   supabase.auth.onAuthStateChange((_event, session) => {
@@ -74,6 +79,72 @@ export function clearApiCache() {
   clearPersistentCache();
 }
 
+export function warmBackend() {
+  const now = Date.now();
+  if (warmInflightPromise) return warmInflightPromise;
+  if (now - lastWarmAtMs < WARM_COOLDOWN_MS) return Promise.resolve();
+
+  lastWarmAtMs = now;
+  warmInflightPromise = fetch(`${API_BASE_URL}/health`, {
+    method: 'GET',
+    cache: 'no-store',
+  })
+    .catch(() => null)
+    .finally(() => {
+      warmInflightPromise = null;
+    });
+  return warmInflightPromise;
+}
+
+function sleepWithSignal(delayMs, signal) {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const timerId = window.setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+
+    function onAbort() {
+      window.clearTimeout(timerId);
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    }
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+async function fetchWithColdStartRetry(url, fetchInit, { retryColdStart, signal }) {
+  const maxAttempts = retryColdStart ? COLD_START_RETRY_DELAYS_MS.length + 1 : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(url, fetchInit);
+      if (
+        !COLD_START_STATUS_CODES.has(response.status) ||
+        attempt === maxAttempts - 1
+      ) {
+        return response;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw err;
+      }
+      if (attempt === maxAttempts - 1) {
+        throw new ApiError(
+          'Unable to reach the Pill Safe server. It may be waking up—please wait a few seconds and try again.',
+          { status: 0, code: 'NETWORK_ERROR' }
+        );
+      }
+    }
+
+    await sleepWithSignal(COLD_START_RETRY_DELAYS_MS[attempt], signal);
+  }
+}
+
 export class ApiError extends Error {
   constructor(message, { status = 500, code = 'API_ERROR' } = {}) {
     super(message);
@@ -113,11 +184,14 @@ export async function apiRequest(path, options = {}) {
     headers: customHeaders = {},
     skipAuth = false,
     skipCache = false,
+    retryOnColdStart = false,
     _retried = false,
     ...fetchOptions
   } = options;
 
   const method = (fetchOptions.method || 'GET').toUpperCase();
+  const shouldRetryColdStart =
+    retryOnColdStart || method === 'GET' || method === 'HEAD';
   const cacheKey = `${method}:${path}:${organizationId || ''}:${storeId || ''}`;
 
   if (method !== 'GET') {
@@ -165,23 +239,19 @@ export async function apiRequest(path, options = {}) {
   }
 
   const runFetch = async () => {
-    let response;
-    try {
-      response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetchWithColdStartRetry(
+      `${API_BASE_URL}${path}`,
+      {
         ...fetchOptions,
         method,
         headers,
         signal,
-      });
-    } catch (err) {
-      if (err?.name === 'AbortError') {
-        throw err;
+      },
+      {
+        retryColdStart: shouldRetryColdStart,
+        signal,
       }
-      throw new ApiError(
-        'Unable to reach the Pill Safe server. Check your connection and try again.',
-        { status: 0, code: 'NETWORK_ERROR' }
-      );
-    }
+    );
 
     if (response.status === 401 && !skipAuth && !_retried && isSupabaseConfigured && supabase) {
       cachedSessionToken = null;
@@ -212,8 +282,11 @@ export async function apiRequest(path, options = {}) {
     const result = await parseResponseBody(response);
 
     if (!response.ok) {
+      const fallbackMessage = COLD_START_STATUS_CODES.has(response.status)
+        ? 'Pill Safe server is waking up. Please wait a few seconds and try again.'
+        : `Request failed (${response.status})`;
       throw new ApiError(
-        result?.message || result?.error || `Request failed (${response.status})`,
+        result?.message || result?.error || fallbackMessage,
         {
           status: response.status,
           code: result?.code || 'API_ERROR',
