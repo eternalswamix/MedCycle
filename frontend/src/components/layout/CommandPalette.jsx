@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Icon from '../ui/Icon.jsx';
 import { ALL_NAV_ITEMS } from '../../config/navigation.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
+import { usePreferences } from '../../hooks/usePreferences.js';
 import { prefetchRouteChunk } from '../../routes/prefetch.js';
 
 export default function CommandPalette({
@@ -14,6 +15,7 @@ export default function CommandPalette({
 }) {
   const navigate = useNavigate();
   const { can, stores, switchStore, store } = useOrganization();
+  const { theme, toggleTheme } = usePreferences();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -70,6 +72,14 @@ export default function CommandPalette({
             },
           ]
         : []),
+      {
+        id: 'layout:theme',
+        group: 'Layout',
+        label: theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+        subtitle: `Current theme: ${theme}`,
+        icon: theme === 'dark' ? 'sun' : 'moon',
+        onSelect: toggleTheme,
+      },
     ];
 
     const all = [...pages, ...branchItems, ...layoutItems];
@@ -91,6 +101,8 @@ export default function CommandPalette({
     store?.id,
     stores,
     switchStore,
+    theme,
+    toggleTheme,
   ]);
 
   const safeActiveIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;

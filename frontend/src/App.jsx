@@ -25,6 +25,7 @@ const OrganizationSettingsPage = lazy(ROUTE_IMPORTERS['/settings/organization'])
 const StoreManagementPage = lazy(ROUTE_IMPORTERS['/settings/stores']);
 const TeamManagementPage = lazy(ROUTE_IMPORTERS['/settings/team']);
 const ProfilePage = lazy(ROUTE_IMPORTERS['/profile']);
+const SettingsPage = lazy(ROUTE_IMPORTERS['/settings']);
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 
 function AuthFallback() {
@@ -163,6 +164,14 @@ export default function App() {
             element={
               <Suspense fallback={<PageSkeleton />}>
                 <ProfilePage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="settings"
+            element={
+              <Suspense fallback={<PageSkeleton />}>
+                <SettingsPage />
               </Suspense>
             }
           />
