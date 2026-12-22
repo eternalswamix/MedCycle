@@ -295,61 +295,85 @@ export default function DashboardPage() {
     []
   );
 
+  const timeFormatted = useMemo(
+    () =>
+      new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }),
+    []
+  );
+
   return (
-    <div className="mc-page-enter space-y-6">
-      {/* Welcome Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl border border-blue-100/90 bg-gradient-to-r from-[#eaf3fe] via-[#f2f7ff] to-white px-6 py-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-none dark:bg-slate-900">
-        {/* Subtle ambient healthcare backdrop cross */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 120 120"
-          className="pointer-events-none absolute right-24 -top-6 h-40 w-40 text-blue-500/[0.06] dark:text-cyan-400/[0.05]"
-          fill="currentColor"
-        >
-          <path d="M44 10h32v34h34v32H76v34H44V76H10V44h34V10z" />
-        </svg>
+    <div className="mc-page-enter relative space-y-6">
+      {/* Subtle Healthcare Ambient Cross & Ring Backdrop */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 260 260"
+        className="pointer-events-none absolute right-28 -top-8 h-64 w-64 text-blue-500/[0.06] dark:text-cyan-400/[0.04]"
+        fill="currentColor"
+      >
+        <circle cx="130" cy="130" r="118" fill="none" stroke="currentColor" strokeWidth="18" />
+        <path d="M110 58h40v52h52v40h-52v52h-40v-52H58v-40h52V58z" />
+      </svg>
 
-        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 text-white shadow-md shadow-blue-500/20 sm:flex">
-              <Icon name="pill" className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
-                Welcome back, {firstName}!
-              </h1>
-              <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-                Smarter inventory today. A healthier tomorrow.
-                {store?.name ? ` · ${store.name}` : organization?.name ? ` · ${organization.name}` : ''}
-              </p>
+      {/* Welcome Hero Header (open canvas matching healthcare SaaS layout) */}
+      <section className="relative flex flex-col gap-4 pt-1 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-4">
+          {/* 3D Glossy Capsule Illustration */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 72 72"
+            className="hidden h-14 w-14 shrink-0 drop-shadow-[0_12px_18px_rgba(37,99,235,0.22)] sm:block"
+          >
+            <defs>
+              <linearGradient id="mcPillBlue" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#60a5fa" />
+                <stop offset="100%" stopColor="#1d4ed8" />
+              </linearGradient>
+              <linearGradient id="mcPillWhite" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="100%" stopColor="#dbeafe" />
+              </linearGradient>
+            </defs>
+            <g transform="rotate(-40 36 36)">
+              <rect x="20" y="6" width="32" height="32" rx="16" fill="url(#mcPillBlue)" />
+              <rect x="20" y="34" width="32" height="32" rx="16" fill="url(#mcPillWhite)" />
+              <rect x="20" y="32" width="32" height="6" fill="#93c5fd" opacity="0.45" />
+              <rect x="25" y="13" width="6" height="18" rx="3" fill="#ffffff" opacity="0.4" />
+            </g>
+          </svg>
+
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-[26px]">
+              Welcome back, {firstName}! <span aria-hidden="true">👋</span>
+            </h1>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+              Smarter inventory today. A healthier tomorrow.
+              {store?.name ? ` · ${store.name}` : organization?.name ? ` · ${organization.name}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-2 text-xs shadow-2xs dark:border-slate-700 dark:bg-slate-800/90">
+            <Icon name="calendar" className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+            <div className="leading-tight">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">{todayFormatted}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">{timeFormatted} (IST)</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-2 text-xs font-medium text-slate-600 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              <Icon name="calendar" className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
-              <span>{todayFormatted}</span>
-            </div>
-
-            {can('batch.create') && (
-              <Link
-                to="/batches"
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                Manage Batches
-              </Link>
-            )}
-
-            {canViewRisk && (
-              <Link
-                to="/risk-alerts"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600"
-              >
-                <span>View Risk Alerts</span>
-                <Icon name="arrowRight" className="h-3.5 w-3.5" />
-              </Link>
-            )}
-          </div>
+          {canViewRisk && (
+            <Link
+              to="/risk-alerts"
+              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-blue-500 px-5 py-3 text-xs font-semibold text-white shadow-md shadow-blue-600/25 transition hover:from-blue-700 hover:to-blue-600"
+            >
+              <span>View Risk Alerts</span>
+              <Icon name="arrowRight" className="h-3.5 w-3.5" />
+            </Link>
+          )}
         </div>
       </section>
 

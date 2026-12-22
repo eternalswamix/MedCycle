@@ -114,7 +114,7 @@ export default function Sidebar({
       <aside
         id="app-sidebar"
         aria-label="Main navigation"
-        className={`fixed inset-y-0 z-40 flex w-60 flex-col bg-gradient-to-b from-brand-navy via-brand-navy to-[#08172b] text-white transition-[transform,visibility] duration-200 ${positionClasses} ${mobileTranslate} ${desktopTranslate}`}
+        className={`fixed inset-y-0 z-40 flex w-60 flex-col bg-gradient-to-b from-[#07162a] via-[#0b1f3a] to-[#0e2747] text-white transition-[transform,visibility] duration-200 ${positionClasses} ${mobileTranslate} ${desktopTranslate}`}
       >
         <div className="flex h-16 items-center border-b border-white/10 px-4">
           <Logo showTagline />
@@ -130,23 +130,23 @@ export default function Sidebar({
           <NavSection title="Workspace" items={visibleAdmin} side={side} onCloseMobile={onCloseMobile} />
         </nav>
 
-        <div className="space-y-2.5 border-t border-white/10 bg-black/20 p-3">
-          <div className="flex items-center gap-2.5 rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300">
+        <div className="space-y-2.5 border-t border-white/10 bg-[#071426]/90 p-3">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300">
               <Icon name="check" className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white">System Healthy</p>
-              <p className="truncate text-[10px] text-slate-300/80">All services operational</p>
+              <p className="truncate text-[10px] text-slate-300/80">All systems operational</p>
             </div>
           </div>
 
           {(organization || store) && (
-            <div className="px-1 pt-0.5">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.7)]"
+                  className="h-2 w-2 shrink-0 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.75)]"
                 />
                 <p className="truncate text-xs font-semibold text-white">
                   {isMultiStore ? organization?.name : (store?.name || organization?.name)}
