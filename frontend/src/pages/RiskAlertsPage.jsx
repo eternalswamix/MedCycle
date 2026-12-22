@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Icon from '../components/ui/Icon.jsx';
 import NoticeBanner from '../components/ui/NoticeBanner.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
@@ -26,9 +27,11 @@ export default function RiskAlertsPage() {
   const initialSum = orgId ? getCachedGet('/risk/summary', orgId, storeId)?.data : null;
   const initialAlerts = orgId ? getCachedGet('/risk/alerts', orgId, storeId)?.data : null;
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [summary, setSummary] = useState(() => initialSum ?? null);
   const [alerts, setAlerts] = useState(() => initialAlerts ?? []);
-  const [levelFilter, setLevelFilter] = useState('ALL');
+  const requestedLevel = (searchParams.get('risk_level') || 'ALL').toUpperCase();
+  const levelFilter = LEVEL_FILTERS.includes(requestedLevel) ? requestedLevel : 'ALL';
   const [includeResolved, setIncludeResolved] = useState(false);
   const [loading, setLoading] = useState(() => !(initialSum && initialAlerts));
   const [analyzing, setAnalyzing] = useState(false);
@@ -185,7 +188,12 @@ export default function RiskAlertsPage() {
                 <button
                   key={lvl}
                   type="button"
-                  onClick={() => setLevelFilter(lvl)}
+                  onClick={() =>
+                    setSearchParams(
+                      lvl === 'ALL' ? {} : { risk_level: lvl },
+                      { replace: true }
+                    )
+                  }
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     levelFilter === lvl
                       ? 'bg-brand-navy text-white'
