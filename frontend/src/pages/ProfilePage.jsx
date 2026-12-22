@@ -194,8 +194,9 @@ export default function ProfilePage() {
   }
 
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="user"
         title="User Profile"
         description="Manage your personal account details, workspace defaults, and password."
       />
@@ -217,7 +218,7 @@ export default function ProfilePage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Account Details">
+        <Panel icon="user" title="Account Details">
           <ProfileDetailsForm
             key={`${resolvedProfile?.id || 'profile'}:${resolvedProfile?.email || ''}:${resolvedProfile?.full_name || ''}:${resolvedProfile?.phone || ''}:${resolvedProfile?.default_organization_id || ''}:${resolvedProfile?.default_store_id || ''}`}
             profile={resolvedProfile}
@@ -239,6 +240,8 @@ export default function ProfilePage() {
 
         <div className="space-y-6">
           <Panel
+            icon="shield"
+            tone="success"
             title="Active Session & Access"
             action={
               <button
@@ -276,7 +279,7 @@ export default function ProfilePage() {
             </dl>
           </Panel>
 
-          <Panel title="Change Password">
+          <Panel icon="settings" title="Change Password">
             <form onSubmit={handlePasswordChange} noValidate className="space-y-4">
               {passError && (
                 <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -319,6 +322,6 @@ export default function ProfilePage() {
           </Panel>
         </div>
       </div>
-    </>
+    </div>
   );
 }

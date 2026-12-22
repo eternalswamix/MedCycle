@@ -72,11 +72,11 @@ export default function DashboardBottomSection({
   const urgentRemaining = Number(riskOptimization.urgentRemaining ?? 0);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="relative z-10 grid gap-6 lg:grid-cols-12">
       {/* 1. Top Medicines by Demand */}
       <section
         aria-labelledby="top-demand-heading"
-        className="flex flex-col rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 lg:col-span-5"
+        className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 lg:col-span-5"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
@@ -157,7 +157,7 @@ export default function DashboardBottomSection({
       {/* 2. Stock Trend (7D / 30D / 90D) */}
       <section
         aria-labelledby="stock-trend-heading"
-        className="flex flex-col rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 lg:col-span-4"
+        className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 lg:col-span-4"
       >
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-2.5">
@@ -225,7 +225,7 @@ export default function DashboardBottomSection({
         ) : (
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={activeTrendSeries} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+              <AreaChart data={activeTrendSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="mcTrendPurpleGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#7c3aed" stopOpacity={0.28} />
@@ -241,10 +241,13 @@ export default function DashboardBottomSection({
                   dataKey="label"
                   axisLine={false}
                   tickLine={false}
-                  minTickGap={22}
+                  interval="preserveStartEnd"
+                  minTickGap={26}
+                  padding={{ left: 8, right: 8 }}
                   tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11 }}
                 />
                 <YAxis
+                  width={38}
                   allowDecimals={false}
                   axisLine={false}
                   tickLine={false}
@@ -269,7 +272,7 @@ export default function DashboardBottomSection({
       {/* 3. Risk Reduction Insights */}
       <section
         aria-labelledby="risk-reduction-heading"
-        className="flex flex-col justify-between rounded-2xl border border-emerald-100/90 bg-gradient-to-br from-[#ecfdf5] via-[#f6fefb] to-white p-5 shadow-[0_6px_22px_-8px_rgba(16,185,129,0.12)] dark:border-slate-800 dark:bg-none dark:bg-slate-900 lg:col-span-3"
+        className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-gradient-to-br from-[#ecfdf5] via-[#f6fefb] to-white p-5 shadow-[0_6px_22px_-6px_rgba(16,185,129,0.14)] dark:border-slate-700 dark:bg-none dark:bg-slate-900 lg:col-span-3"
       >
         <div>
           <div className="flex items-center gap-2.5">

@@ -3,9 +3,12 @@ import MedicineModal from '../components/inventory/MedicineModal.jsx';
 import StockMovementModal from '../components/inventory/StockMovementModal.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
 import Panel from '../components/ui/Panel.jsx';
+import StatCard from '../components/ui/StatCard.jsx';
 import { TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { useOrganization } from '../hooks/useOrganization.js';
+import { usePagination } from '../hooks/usePagination.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
 const RECORD_TYPE_META = {
@@ -180,6 +183,9 @@ export default function InventoryPage() {
     });
   }, [salesRecords, movementTypeFilter, query]);
 
+  const medPagination = usePagination(visibleMedicines, 10);
+  const salesPagination = usePagination(visibleSales, 10);
+
   function openStockMovementModal(medicine = null, preferredMode = 'pharmacy_sale') {
     const defaultMedicine =
       medicine ||
@@ -244,9 +250,27 @@ export default function InventoryPage() {
     }
   }
 
+  const inventoryStats = useMemo(() => {
+    let totalUnits = 0;
+    let outOfStock = 0;
+    for (const m of medicines) {
+      const qty = Number(m.total_active_stock || 0);
+      totalUnits += qty;
+      if (qty <= 0) outOfStock += 1;
+    }
+    const dispensedCount = salesRecords.filter((s) => s.record_type !== 'adjustment_writeoff').length;
+    return {
+      totalSkus: medicines.length,
+      totalUnits,
+      outOfStock,
+      dispensedCount,
+    };
+  }, [medicines, salesRecords]);
+
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="inventory"
         title="Inventory"
         description="Medicine catalog, active stock levels, and dispensing records."
         actions={
@@ -255,7 +279,7 @@ export default function InventoryPage() {
               <button
                 type="button"
                 onClick={() => openStockMovementModal(null, 'pharmacy_sale')}
-                className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 Record Dispensing / Adjustment
               </button>
@@ -264,7 +288,7 @@ export default function InventoryPage() {
               <button
                 type="button"
                 onClick={openCreateMedicine}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600"
               >
                 <Icon name="plus" className="h-4 w-4" />
                 Add Medicine
@@ -274,10 +298,43 @@ export default function InventoryPage() {
         }
       />
 
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Catalog Medicines"
+          value={inventoryStats.totalSkus}
+          loading={loading}
+          icon="pill"
+          hint={`${categories.length} therapeutic categories`}
+        />
+        <StatCard
+          label="Active Units in Stock"
+          value={inventoryStats.totalUnits.toLocaleString('en-IN')}
+          loading={loading}
+          icon="inventory"
+          tone="success"
+          hint="Across active non-depleted batches"
+        />
+        <StatCard
+          label="Out-of-Stock SKUs"
+          value={inventoryStats.outOfStock}
+          loading={loading}
+          icon="warning"
+          tone={inventoryStats.outOfStock > 0 ? 'warning' : 'success'}
+          hint="Medicines with 0 active stock"
+        />
+        <StatCard
+          label="Recent Dispensing"
+          value={canViewSales ? inventoryStats.dispensedCount : '—'}
+          loading={loading}
+          icon="trendingUp"
+          hint={`${salesRecords.length} total ledger entries`}
+        />
+      </div>
+
       {banner && (
         <div
           role="status"
-          className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
         >
           <span>{banner}</span>
           <button type="button" onClick={() => setBanner('')} className="text-xs font-semibold">
@@ -290,17 +347,17 @@ export default function InventoryPage() {
         <div
           role="tablist"
           aria-label="Inventory views"
-          className="mb-4 flex flex-wrap gap-2"
+          className="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-slate-700 dark:bg-slate-900"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeView === 'catalog'}
             onClick={() => setActiveView('catalog')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
               activeView === 'catalog'
-                ? 'bg-brand-navy text-white shadow-xs dark:bg-brand-teal dark:text-slate-950'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
             }`}
           >
             Medicine Catalog ({medicines.length})
@@ -310,10 +367,10 @@ export default function InventoryPage() {
             role="tab"
             aria-selected={activeView === 'movements'}
             onClick={() => setActiveView('movements')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
               activeView === 'movements'
-                ? 'bg-brand-navy text-white shadow-xs dark:bg-brand-teal dark:text-slate-950'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
             }`}
           >
             Dispensing & Adjustments ({salesRecords.length})
@@ -330,23 +387,30 @@ export default function InventoryPage() {
             <input
               type="search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                medPagination.setPage(1);
+                salesPagination.setPage(1);
+              }}
               placeholder={
                 activeView === 'movements'
                   ? 'Search by medicine, batch, channel, or notes...'
                   : 'Search by medicine or generic name...'
               }
               aria-label={activeView === 'movements' ? 'Search stock movements' : 'Search medicines'}
-              className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-brand-teal focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
           {activeView === 'movements' ? (
             <select
               value={movementTypeFilter}
-              onChange={(event) => setMovementTypeFilter(event.target.value)}
+              onChange={(event) => {
+                setMovementTypeFilter(event.target.value);
+                salesPagination.setPage(1);
+              }}
               aria-label="Filter by transaction type"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-teal focus:outline-none"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="all">All transaction types</option>
               <option value="pharmacy_sale">Pharmacy Sale</option>
@@ -356,9 +420,12 @@ export default function InventoryPage() {
           ) : (
             <select
               value={category}
-              onChange={(event) => setCategory(event.target.value)}
+              onChange={(event) => {
+                setCategory(event.target.value);
+                medPagination.setPage(1);
+              }}
               aria-label="Filter by category"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-teal focus:outline-none"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="all">All categories</option>
               {categories.map((name) => (
@@ -384,6 +451,7 @@ export default function InventoryPage() {
               No dispensing or stock adjustment records match your filter.
             </p>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -397,8 +465,8 @@ export default function InventoryPage() {
                     <th className="px-5 py-3">Notes</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {visibleSales.map((rec) => {
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {salesPagination.paginatedItems.map((rec) => {
                     const meta = RECORD_TYPE_META[rec.record_type] || {
                       label: rec.record_type,
                       badgeClass: 'bg-slate-100 text-slate-700',
@@ -437,12 +505,22 @@ export default function InventoryPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              totalItems={salesPagination.totalItems}
+              page={salesPagination.page}
+              pageSize={salesPagination.pageSize}
+              onPageChange={salesPagination.setPage}
+              onPageSizeChange={salesPagination.setPageSize}
+              itemLabel="records"
+            />
+          </>
           )
         ) : visibleMedicines.length === 0 ? (
           <p className="p-10 text-center text-sm text-slate-500">
             No medicines match your current filter.
           </p>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -458,16 +536,23 @@ export default function InventoryPage() {
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visibleMedicines.map((medicine) => (
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {medPagination.paginatedItems.map((medicine) => (
                   <tr key={medicine.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3">
-                      <p className="font-medium text-slate-900">{medicine.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {[medicine.generic_name, medicine.dosage_form, medicine.strength]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300">
+                          <Icon name="pill" className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <p className="font-semibold text-slate-900">{medicine.name}</p>
+                          <p className="text-xs text-slate-500">
+                            {[medicine.generic_name, medicine.dosage_form, medicine.strength]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       {medicine.category || 'General'}
@@ -524,6 +609,15 @@ export default function InventoryPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={medPagination.totalItems}
+            page={medPagination.page}
+            pageSize={medPagination.pageSize}
+            onPageChange={medPagination.setPage}
+            onPageSizeChange={medPagination.setPageSize}
+            itemLabel="medicines"
+          />
+          </>
         )}
       </Panel>
 
@@ -553,6 +647,6 @@ export default function InventoryPage() {
         onSubmitSale={handleSaveSale}
         onSubmitBatchAdjust={handleAdjustBatchStock}
       />
-    </>
+    </div>
   );
 }

@@ -45,7 +45,7 @@ export default function UrgentAlertsPanel({
   return (
     <section
       aria-labelledby="urgent-alerts-heading"
-      className="flex flex-col overflow-hidden rounded-2xl border border-rose-100/90 bg-gradient-to-b from-[#fff2f3] via-[#fff8f8] to-white shadow-[0_6px_22px_-8px_rgba(239,68,68,0.1)] dark:border-slate-800 dark:bg-none dark:bg-slate-900"
+      className="relative z-10 flex flex-col overflow-hidden rounded-2xl border border-rose-200 bg-gradient-to-b from-[#fff1f2] via-[#fff7f7] to-white shadow-[0_6px_22px_-6px_rgba(239,68,68,0.14)] dark:border-slate-700 dark:bg-none dark:bg-slate-900"
     >
       <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-4">
         <div className="flex items-center gap-2">

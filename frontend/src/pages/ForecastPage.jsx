@@ -232,17 +232,18 @@ export default function ForecastPage() {
   const benchmarkEntries = evaluation?.benchmarks ? Object.entries(evaluation.benchmarks) : [];
 
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="forecast"
         title="Demand Forecasting"
         description={`Consumption outlook for ${store?.name || organization?.name} (${terminology.usageHistory}).`}
       />
 
-      <NoticeBanner variant="estimate" className="mb-6">
+      <NoticeBanner variant="estimate">
         {forecast?.disclaimer}
       </NoticeBanner>
 
-      <Panel className="mb-6">
+      <Panel>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
           <SearchableSelect
             name="medicine_id"
@@ -281,7 +282,7 @@ export default function ForecastPage() {
                 type="button"
                 onClick={handleGenerateForecast}
                 disabled={generating || medicinesLoading || !selectedMedicineId}
-                className="h-[38px] shrink-0 rounded-lg bg-brand-teal px-4 text-xs font-semibold text-white shadow-2xs transition hover:opacity-90 disabled:opacity-50"
+                className="h-[38px] shrink-0 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-50"
               >
                 {generating ? 'Running...' : 'Generate'}
               </button>
@@ -374,9 +375,9 @@ export default function ForecastPage() {
           </div>
 
           <Panel
+            icon="forecast"
             title={`${terminology.usageHistory} vs Forecast`}
             description={`${forecast.medicine_name} · ${forecast.model_name.replaceAll('_', ' ')}`}
-            className="mt-6"
           >
             {chartSeries.length === 0 ? (
               <p className="py-10 text-center text-sm text-slate-500">
@@ -391,29 +392,29 @@ export default function ForecastPage() {
                     <YAxis tick={{ fontSize: 12, fill: '#475569' }} width={44} allowDecimals />
                     <Tooltip content={<ForecastTooltip unitType={unitType} />} />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Line type="monotone" dataKey="actual_demand" name="Historical demand" stroke="#0f2744" strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
-                    <Line type="monotone" dataKey="predicted_demand" name="Forecast (est.)" stroke="#0d9488" strokeWidth={2} strokeDasharray="6 4" dot={false} connectNulls={false} />
+                    <Line type="monotone" dataKey="actual_demand" name="Historical demand" stroke="#2563eb" strokeWidth={2.3} dot={{ r: 2.5 }} connectNulls={false} />
+                    <Line type="monotone" dataKey="predicted_demand" name="Forecast (est.)" stroke="#10b981" strokeWidth={2.3} strokeDasharray="6 4" dot={false} connectNulls={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
             )}
           </Panel>
 
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <Panel title="Planning Guidance">
-              <p className="text-sm leading-relaxed text-slate-700">{forecast.recommendation}</p>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel icon="lightbulb" tone="success" title="Planning Guidance">
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">{forecast.recommendation}</p>
             </Panel>
-            <Panel title="Holdout Evaluation">
+            <Panel icon="reports" title="Holdout Evaluation">
               {evaluation ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-lg bg-slate-50 p-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
                       <p className="text-xs text-slate-500">MAE</p>
-                      <p className="mt-0.5 text-xl font-semibold tabular-nums text-slate-900">{formatNumber(evaluation.mae, 4)}</p>
+                      <p className="mt-0.5 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatNumber(evaluation.mae, 4)}</p>
                     </div>
-                    <div className="rounded-lg bg-slate-50 p-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
                       <p className="text-xs text-slate-500">RMSE</p>
-                      <p className="mt-0.5 text-xl font-semibold tabular-nums text-slate-900">{formatNumber(evaluation.rmse, 4)}</p>
+                      <p className="mt-0.5 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatNumber(evaluation.rmse, 4)}</p>
                     </div>
                   </div>
                   {benchmarkEntries.length > 0 && (
@@ -444,6 +445,6 @@ export default function ForecastPage() {
           </div>
         </>
       )}
-    </>
+    </div>
   );
 }

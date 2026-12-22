@@ -188,10 +188,10 @@ export default function ExpiryRiskChart({
   }
 
   return (
-    <div className="grid items-center gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.25fr)]">
-      {/* Left: Donut + Compact Legend */}
-      <div className="flex flex-col items-center gap-5 sm:flex-row">
-        <div className="relative h-44 w-44 shrink-0">
+    <div className="grid items-center gap-6 xl:grid-cols-[minmax(335px,1.08fr)_minmax(0,1fr)]">
+      {/* Left: Donut + Full-Label Legend */}
+      <div className="flex flex-col items-center gap-4 sm:flex-row">
+        <div className="relative h-36 w-36 shrink-0">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
@@ -200,8 +200,8 @@ export default function ExpiryRiskChart({
                 nameKey="label"
                 cx="50%"
                 cy="50%"
-                innerRadius={52}
-                outerRadius={78}
+                innerRadius={44}
+                outerRadius={66}
                 paddingAngle={nonZeroItems.length > 1 ? 2.5 : 0}
                 cornerRadius={5}
                 minAngle={4}
@@ -229,22 +229,25 @@ export default function ExpiryRiskChart({
             </PieChart>
           </ResponsiveContainer>
 
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
             {focusedItem ? (
               <>
-                <span className="text-xl font-bold leading-none tabular-nums text-slate-900 dark:text-slate-100">
+                <span className="text-lg font-bold leading-none tabular-nums text-slate-900 dark:text-slate-100">
                   {focusedItem.count}
                 </span>
                 <span
-                  className="mt-1 text-[10px] font-semibold"
+                  className="mt-1 text-[10px] font-semibold leading-tight"
                   style={{ color: focusedItem.color }}
                 >
-                  {focusedItem.label} · {focusedItem.pct}%
+                  {focusedItem.label}
+                </span>
+                <span className="text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                  {focusedItem.pct}%
                 </span>
               </>
             ) : (
               <>
-                <span className="text-2xl font-bold leading-none tabular-nums text-slate-900 dark:text-slate-100">
+                <span className="text-xl font-bold leading-none tabular-nums text-slate-900 dark:text-slate-100">
                   {totalCount}
                 </span>
                 <span className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -255,7 +258,7 @@ export default function ExpiryRiskChart({
           </div>
         </div>
 
-        <ul className="w-full min-w-0 flex-1 space-y-1.5">
+        <ul className="w-full min-w-0 flex-1 space-y-1">
           {items.map((item) => {
             const isHighlighted = hoveredLevel === item.level;
             return (
@@ -265,25 +268,25 @@ export default function ExpiryRiskChart({
                   onClick={() => openLevel(item.level)}
                   onMouseEnter={() => setHoveredLevel(item.level)}
                   onMouseLeave={() => setHoveredLevel(null)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-1.5 text-xs transition ${
                     isHighlighted
                       ? item.activeBg
                       : 'border-transparent hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/50'
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex items-center gap-2 whitespace-nowrap">
                     <span
                       aria-hidden="true"
                       className="h-2.5 w-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: item.color }}
                     />
-                    <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
                       {item.label}
                     </span>
                   </span>
-                  <span className="shrink-0 font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                     {item.pct}%{' '}
-                    <span className="font-normal text-slate-400">({item.count})</span>
+                    <span className="font-normal text-slate-500 dark:text-slate-400">({item.count})</span>
                   </span>
                 </button>
               </li>
@@ -294,7 +297,7 @@ export default function ExpiryRiskChart({
 
       {/* Right: Historical Stock Movement Line Chart */}
       <div className="min-w-0">
-        <div className="mb-2 flex flex-wrap items-center justify-end gap-4 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        <div className="mb-2 flex flex-wrap items-center justify-end gap-4 text-[11px] font-medium text-slate-600 dark:text-slate-300">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-blue-600" />
             Total Stock
@@ -307,7 +310,7 @@ export default function ExpiryRiskChart({
 
         <div className="h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={windowedSeries} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+            <AreaChart data={windowedSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="mcTotalStockGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#2563eb" stopOpacity={0.18} />
@@ -327,10 +330,13 @@ export default function ExpiryRiskChart({
                 dataKey="label"
                 axisLine={false}
                 tickLine={false}
-                minTickGap={22}
+                interval="preserveStartEnd"
+                minTickGap={26}
+                padding={{ left: 8, right: 8 }}
                 tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11 }}
               />
               <YAxis
+                width={38}
                 axisLine={false}
                 tickLine={false}
                 tick={{ fill: isDark ? '#94a3b8' : '#64748b', fontSize: 11 }}

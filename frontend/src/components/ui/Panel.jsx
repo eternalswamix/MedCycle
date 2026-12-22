@@ -1,26 +1,57 @@
+import Icon from './Icon.jsx';
+
+const HEADER_TONES = {
+  default: 'border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900',
+  danger: 'border-rose-100 bg-gradient-to-r from-[#fff1f2] via-[#fff7f7] to-white dark:border-slate-800 dark:bg-none dark:bg-slate-900',
+  warning: 'border-amber-100 bg-gradient-to-r from-[#fffbeb] via-[#fffdf4] to-white dark:border-slate-800 dark:bg-none dark:bg-slate-900',
+  success: 'border-emerald-100 bg-gradient-to-r from-[#ecfdf5] via-[#f6fefb] to-white dark:border-slate-800 dark:bg-none dark:bg-slate-900',
+};
+
+const ICON_TONES = {
+  default: 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300',
+  danger: 'bg-red-500 text-white shadow-xs shadow-red-500/25',
+  warning: 'bg-amber-500 text-white shadow-xs shadow-amber-500/25',
+  success: 'bg-emerald-500 text-white shadow-xs shadow-emerald-500/25',
+};
+
 export default function Panel({
   title,
   description,
+  icon,
+  tone = 'default',
   action,
   children,
   className = '',
   bodyClassName = 'p-5',
 }) {
   const hasHeader = Boolean(title || action);
+  const headerClass = HEADER_TONES[tone] ?? HEADER_TONES.default;
+  const iconClass = ICON_TONES[tone] ?? ICON_TONES.default;
 
   return (
     <section
-      className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}
+      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 ${className}`}
     >
       {hasHeader && (
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="min-w-0">
-            {title && (
-              <h2 className="text-sm font-semibold tracking-tight text-slate-900">{title}</h2>
+        <header className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 ${headerClass}`}>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {icon && (
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${iconClass}`}>
+                <Icon name={icon} className="h-4 w-4" />
+              </span>
             )}
-            {description && (
-              <p className="mt-0.5 text-xs text-slate-500">{description}</p>
-            )}
+            <div className="min-w-0">
+              {title && (
+                <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  {title}
+                </h2>
+              )}
+              {description && (
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {description}
+                </p>
+              )}
+            </div>
           </div>
           {action}
         </header>
