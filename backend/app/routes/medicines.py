@@ -210,7 +210,7 @@ def create_medicine():
         return jsonify({
             "status": "error",
             "code": "DATABASE_ERROR",
-            "message": "Failed to create medicine",
+            "message": "Could not save this medicine right now. Please try again in a moment.",
         }), 500
 
 
@@ -331,7 +331,11 @@ def update_medicine(medicine_id):
         }), 409
     except SQLAlchemyError:
         db.session.rollback()
-        return jsonify({"status": "error", "code": "DATABASE_ERROR", "message": "Failed to update medicine"}), 500
+        return jsonify({
+            "status": "error",
+            "code": "DATABASE_ERROR",
+            "message": "Could not update this medicine right now. Please try again in a moment.",
+        }), 500
 
     return jsonify({"status": "success", "data": _serialize_medicine(medicine)}), 200
 

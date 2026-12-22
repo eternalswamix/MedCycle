@@ -310,9 +310,17 @@ export async function apiRequest(path, options = {}) {
     if (!response.ok) {
       const fallbackMessage = COLD_START_STATUS_CODES.has(response.status)
         ? 'Pill Safe server is waking up. Please wait a few seconds and try again.'
-        : `Request failed (${response.status})`;
+        : response.status >= 500
+          ? 'Something went wrong on our side. Please wait a moment and try again.'
+          : 'Unable to complete your request. Please check your details and try again.';
+      const rawMessage = result?.message || result?.error || '';
+      const friendlyMessage =
+        !rawMessage ||
+        /unexpected internal error|database error|traceback/i.test(rawMessage)
+          ? fallbackMessage
+          : rawMessage;
       throw new ApiError(
-        result?.message || result?.error || fallbackMessage,
+        friendlyMessage,
         {
           status: response.status,
           code: result?.code || 'API_ERROR',
