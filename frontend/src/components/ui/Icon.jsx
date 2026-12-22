@@ -166,6 +166,49 @@ const ICONS = {
       <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
     </>
   ),
+  bell: (
+    <>
+      <path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 003.4 0" />
+    </>
+  ),
+  reports: (
+    <>
+      <path d="M3 3v18h18" />
+      <path d="M18 17V9M13 17V5M8 17v-3" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </>
+  ),
+  pill: (
+    <>
+      <path d="M10.5 20.5L20.5 10.5a4.95 4.95 0 00-7-7l-10 10a4.95 4.95 0 007 7z" />
+      <path d="M8.5 8.5l7 7" />
+    </>
+  ),
+  trendingUp: (
+    <>
+      <path d="M22 7l-8.5 8.5-5-5L2 17" />
+      <path d="M16 7h6v6" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+      <path d="M7 10l5 5 5-5M12 15V3" />
+    </>
+  ),
+  lightbulb: (
+    <>
+      <path d="M9 18h6M10 22h4" />
+      <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0018 8 6 6 0 006 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 018.91 14" />
+    </>
+  ),
+  chevronDown: <path d="M6 9l6 6 6-6" />,
 };
 
 export default function Icon({ name, className = 'h-5 w-5', title }) {

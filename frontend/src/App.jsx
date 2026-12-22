@@ -21,6 +21,7 @@ const InventoryPage = lazy(ROUTE_IMPORTERS['/inventory']);
 const BatchesPage = lazy(ROUTE_IMPORTERS['/batches']);
 const RiskAlertsPage = lazy(ROUTE_IMPORTERS['/risk-alerts']);
 const ForecastPage = lazy(ROUTE_IMPORTERS['/forecast']);
+const ReportsPage = lazy(ROUTE_IMPORTERS['/reports']);
 const ProfilePage = lazy(ROUTE_IMPORTERS['/profile']);
 const SettingsPage = lazy(ROUTE_IMPORTERS['/settings']);
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
@@ -122,6 +123,16 @@ export default function App() {
               <PermissionRoute permission="forecast.view">
                 <Suspense fallback={<PageSkeleton />}>
                   <ForecastPage />
+                </Suspense>
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="reports"
+            element={
+              <PermissionRoute permission="inventory.view">
+                <Suspense fallback={<PageSkeleton />}>
+                  <ReportsPage />
                 </Suspense>
               </PermissionRoute>
             }
