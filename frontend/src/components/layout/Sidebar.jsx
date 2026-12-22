@@ -72,7 +72,7 @@ export default function Sidebar({
   onCloseMobile,
 }) {
   useLocation();
-  const { organization, store, isMultiStore, can } = useOrganization();
+  const { organization, store, can } = useOrganization();
 
   const cachedDash = organization?.id
     ? getCachedGet('/dashboard/summary', organization.id, store?.id)?.data
@@ -129,37 +129,6 @@ export default function Sidebar({
           />
           <NavSection title="Workspace" items={visibleAdmin} side={side} onCloseMobile={onCloseMobile} />
         </nav>
-
-        <div className="space-y-2.5 border-t border-white/10 bg-[#071426]/90 p-3">
-          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300">
-              <Icon name="check" className="h-3.5 w-3.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white">System Healthy</p>
-              <p className="truncate text-[10px] text-slate-300/80">All systems operational</p>
-            </div>
-          </div>
-
-          {(organization || store) && (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
-              <div className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.75)]"
-                />
-                <p className="truncate text-xs font-semibold text-white">
-                  {isMultiStore ? organization?.name : (store?.name || organization?.name)}
-                </p>
-              </div>
-              {isMultiStore && store && (
-                <p className="mt-0.5 truncate pl-4 text-[11px] text-slate-400">
-                  {store.name}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
       </aside>
     </>
   );

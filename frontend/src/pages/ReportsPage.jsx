@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
 import Panel from '../components/ui/Panel.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { useOrganization } from '../hooks/useOrganization.js';
+import { usePagination } from '../hooks/usePagination.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
 const currency = new Intl.NumberFormat('en-IN', {
@@ -118,9 +120,21 @@ export default function ReportsPage() {
     return [...map.values()].sort((a, b) => b.stockValue - a.stockValue);
   }, [medicines]);
 
+  const sortedExposureAlerts = useMemo(
+    () =>
+      [...alerts].sort(
+        (a, b) => Number(b.estimated_value_at_risk || 0) - Number(a.estimated_value_at_risk || 0)
+      ),
+    [alerts]
+  );
+
+  const categoryPagination = usePagination(categorySummary, 10);
+  const exposurePagination = usePagination(sortedExposureAlerts, 10);
+
   return (
-    <div className="space-y-6">
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="reports"
         title="Reports & Exports"
         description={`Operational inventory, expiry risk, and dispensing exports for ${store?.name || organization?.name || 'your store'}.`}
         actions={
@@ -144,7 +158,7 @@ export default function ReportsPage() {
                   ])
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Icon name="download" className="h-3.5 w-3.5" />
               Export Batches CSV
@@ -168,7 +182,7 @@ export default function ReportsPage() {
                     ])
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-navy px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-brand-navy/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-50"
               >
                 <Icon name="download" className="h-3.5 w-3.5" />
                 Export Dispensing CSV
@@ -205,6 +219,7 @@ export default function ReportsPage() {
           value={metrics.dispensedUnits.toLocaleString('en-IN')}
           loading={loading}
           icon="trendingUp"
+          tone="success"
           hint={`Across ${sales.length} recent records`}
         />
         <StatCard
@@ -218,7 +233,7 @@ export default function ReportsPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Stock Value by Category" description="Active catalog valuation grouped by therapeutic category." bodyClassName="p-0">
+        <Panel icon="inventory" title="Stock Value by Category" description="Active catalog valuation grouped by therapeutic category." bodyClassName="p-0">
           {loading ? (
             <div className="p-5">
               <TableSkeleton rows={5} columns={4} />
@@ -226,6 +241,7 @@ export default function ReportsPage() {
           ) : categorySummary.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">No medicine catalog data yet.</p>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -236,8 +252,8 @@ export default function ReportsPage() {
                     <th className="px-5 py-3 text-right">Stock Value</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {categorySummary.map((row) => (
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {categoryPagination.paginatedItems.map((row) => (
                     <tr key={row.category} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3 font-medium text-slate-900">{row.category}</td>
                       <td className="px-4 py-3 text-right tabular-nums text-slate-600">{row.medicines}</td>
@@ -252,10 +268,19 @@ export default function ReportsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              totalItems={categoryPagination.totalItems}
+              page={categoryPagination.page}
+              pageSize={categoryPagination.pageSize}
+              onPageChange={categoryPagination.setPage}
+              onPageSizeChange={categoryPagination.setPageSize}
+              itemLabel="categories"
+            />
+            </>
           )}
         </Panel>
 
-        <Panel title="Highest Exposure Batches" description="Top batches contributing to expiry value at risk." bodyClassName="p-0">
+        <Panel icon="warning" tone="danger" title="Highest Exposure Batches" description="Top batches contributing to expiry value at risk." bodyClassName="p-0">
           {loading ? (
             <div className="p-5">
               <TableSkeleton rows={5} columns={4} />
@@ -263,6 +288,7 @@ export default function ReportsPage() {
           ) : alerts.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">No unresolved risk alerts to report.</p>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -272,11 +298,8 @@ export default function ReportsPage() {
                     <th className="px-5 py-3 text-right">Exposure</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {[...alerts]
-                    .sort((a, b) => Number(b.estimated_value_at_risk || 0) - Number(a.estimated_value_at_risk || 0))
-                    .slice(0, 8)
-                    .map((a) => (
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {exposurePagination.paginatedItems.map((a) => (
                       <tr key={a.id} className="hover:bg-slate-50/70">
                         <td className="px-5 py-3">
                           <p className="font-medium text-slate-900">{a.medicine_name}</p>
@@ -295,6 +318,15 @@ export default function ReportsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              totalItems={exposurePagination.totalItems}
+              page={exposurePagination.page}
+              pageSize={exposurePagination.pageSize}
+              onPageChange={exposurePagination.setPage}
+              onPageSizeChange={exposurePagination.setPageSize}
+              itemLabel="batches"
+            />
+            </>
           )}
         </Panel>
       </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DateInput,
   NumberInput,
@@ -12,11 +13,14 @@ import {
 import Icon from '../components/ui/Icon.jsx';
 import NoticeBanner from '../components/ui/NoticeBanner.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
 import Panel from '../components/ui/Panel.jsx';
+import StatCard from '../components/ui/StatCard.jsx';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { getRiskConfig } from '../config/riskLevels.js';
 import { useOrganization } from '../hooks/useOrganization.js';
+import { usePagination } from '../hooks/usePagination.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
 const BATCH_STATUS_OPTIONS = [
@@ -135,6 +139,8 @@ export default function BatchesPage() {
     if (statusFilter === 'all') return batches;
     return batches.filter((b) => b.status === statusFilter);
   }, [batches, statusFilter]);
+
+  const batchPagination = usePagination(visibleBatches, 10);
 
   const existingBatchMap = useMemo(() => {
     const map = new Map();
@@ -287,9 +293,32 @@ export default function BatchesPage() {
     [canQuarantine, editingBatch?.status]
   );
 
+  const batchStats = useMemo(() => {
+    let activeSafe = 0;
+    let expiring30 = 0;
+    let isolated = 0;
+    for (const b of batches) {
+      if (b.status === 'active') {
+        activeSafe += 1;
+        if (b.days_to_expiry != null && b.days_to_expiry >= 0 && b.days_to_expiry <= 30) {
+          expiring30 += 1;
+        }
+      } else if (
+        b.status === 'expired' ||
+        b.status === 'quarantined' ||
+        b.status === 'recalled' ||
+        b.status === 'improperly_stored'
+      ) {
+        isolated += 1;
+      }
+    }
+    return { total: batches.length, activeSafe, expiring30, isolated };
+  }, [batches]);
+
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="batches"
         title="Batches"
         description="First-Expired-First-Out (FEFO) inventory batches and safety tracking."
         actions={
@@ -303,7 +332,7 @@ export default function BatchesPage() {
                 setShowAddModal(true);
               }}
               disabled={medicines.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-50"
             >
               <Icon name="plus" className="h-4 w-4" />
               Receive Batch
@@ -312,14 +341,48 @@ export default function BatchesPage() {
         }
       />
 
-      <NoticeBanner variant="danger" title="Safety rule" className="mb-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Tracked Batches"
+          value={batchStats.total}
+          loading={loading}
+          icon="batches"
+          hint="All received inventory lots"
+        />
+        <StatCard
+          label="Active Safe Batches"
+          value={batchStats.activeSafe}
+          loading={loading}
+          icon="check"
+          tone="success"
+          hint="Available for dispensing"
+        />
+        <StatCard
+          label="Expiring Within 30d"
+          value={batchStats.expiring30}
+          loading={loading}
+          icon="warning"
+          tone={batchStats.expiring30 > 0 ? 'warning' : 'success'}
+          hint="Prioritize in FEFO order"
+        />
+        <StatCard
+          label="Expired / Safety Hold"
+          value={batchStats.isolated}
+          loading={loading}
+          icon="shield"
+          tone={batchStats.isolated > 0 ? 'danger' : 'success'}
+          hint="Blocked from dispensing"
+        />
+      </div>
+
+      <NoticeBanner variant="danger" title="Safety rule">
         Never dispense or sell EXPIRED or QUARANTINE batches. Isolate them immediately.
       </NoticeBanner>
 
       {banner && (
         <div
           role="status"
-          className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
         >
           <span>{banner}</span>
           <button type="button" onClick={() => setBanner('')} className="text-xs font-semibold">
@@ -329,13 +392,18 @@ export default function BatchesPage() {
       )}
 
       <Panel
+        icon="batches"
         title="FEFO Batch Ledger"
+        description="Sorted by earliest expiry date for First-Expired-First-Out rotation."
         action={
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              batchPagination.setPage(1);
+            }}
             aria-label="Filter batches by status"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <option value="all">All statuses</option>
             {BATCH_STATUS_OPTIONS.map((opt) => (
@@ -360,6 +428,7 @@ export default function BatchesPage() {
             No batches found for this store.
           </p>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[840px] text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -373,8 +442,8 @@ export default function BatchesPage() {
                   {canUpdateBatch && <th className="px-5 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visibleBatches.map((batch) => {
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {batchPagination.paginatedItems.map((batch) => {
                   const config = batch.risk_level ? getRiskConfig(batch.risk_level) : null;
                   const mustIsolate = config?.requiresIsolation;
                   return (
@@ -430,19 +499,31 @@ export default function BatchesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={batchPagination.totalItems}
+            page={batchPagination.page}
+            pageSize={batchPagination.pageSize}
+            onPageChange={batchPagination.setPage}
+            onPageSizeChange={batchPagination.setPageSize}
+            itemLabel="batches"
+          />
+          </>
         )}
       </Panel>
 
-      {showAddModal && (
+      {showAddModal && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-batch-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) setShowAddModal(false);
+          }}
         >
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between">
-              <h2 id="add-batch-title" className="text-lg font-semibold text-slate-900">
+              <h2 id="add-batch-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                 Receive New Batch
               </h2>
               <button
@@ -589,20 +670,24 @@ export default function BatchesPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {editingBatch && (
+      {editingBatch && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-batch-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !editSaving) setEditingBatch(null);
+          }}
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <h2 id="edit-batch-title" className="text-lg font-semibold text-slate-900">
+                <h2 id="edit-batch-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Update Batch
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -653,22 +738,23 @@ export default function BatchesPage() {
                   type="button"
                   onClick={() => setEditingBatch(null)}
                   disabled={editSaving}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={editSaving}
-                  className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white hover:bg-brand-navy/90 disabled:opacity-50"
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
                 >
                   {editSaving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </>
+    </div>
   );
 }

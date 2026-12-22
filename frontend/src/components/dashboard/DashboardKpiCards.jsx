@@ -91,9 +91,9 @@ export default function DashboardKpiCards({
   loading = false,
 }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="relative z-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {/* 1. Total Stock Value */}
-      <div className="rounded-2xl border border-blue-100/90 bg-gradient-to-br from-white via-white to-blue-50/45 p-5 shadow-[0_6px_22px_-8px_rgba(37,99,235,0.12)] transition hover:border-blue-200 hover:shadow-md dark:border-slate-800 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-white via-[#fbfdff] to-[#eff6ff] p-5 shadow-[0_6px_22px_-6px_rgba(37,99,235,0.14)] transition hover:border-blue-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-600/25">
             <Icon name="inventory" className="h-4 w-4" />
@@ -130,7 +130,7 @@ export default function DashboardKpiCards({
       </div>
 
       {/* 2. Expiring Soon */}
-      <div className="rounded-2xl border border-orange-100/90 bg-gradient-to-br from-white via-white to-orange-50/50 p-5 shadow-[0_6px_22px_-8px_rgba(249,115,22,0.12)] transition hover:border-orange-200 hover:shadow-md dark:border-slate-800 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-orange-200 bg-gradient-to-br from-white via-[#fffdfb] to-[#fff4ed] p-5 shadow-[0_6px_22px_-6px_rgba(249,115,22,0.14)] transition hover:border-orange-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm shadow-amber-500/25">
             <Icon name="warning" className="h-4 w-4" />
@@ -167,7 +167,7 @@ export default function DashboardKpiCards({
       </div>
 
       {/* 3. At-Risk Batches */}
-      <div className="rounded-2xl border border-violet-100/90 bg-gradient-to-br from-white via-white to-violet-50/45 p-5 shadow-[0_6px_22px_-8px_rgba(139,92,246,0.12)] transition hover:border-violet-200 hover:shadow-md dark:border-slate-800 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-white via-[#fcfbff] to-[#f4f1ff] p-5 shadow-[0_6px_22px_-6px_rgba(139,92,246,0.14)] transition hover:border-violet-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm shadow-emerald-500/25">
             <Icon name="shield" className="h-4 w-4" />
@@ -204,7 +204,7 @@ export default function DashboardKpiCards({
       </div>
 
       {/* 4. Stock Health */}
-      <div className="rounded-2xl border border-emerald-100/90 bg-gradient-to-br from-white via-white to-emerald-50/45 p-5 shadow-[0_6px_22px_-8px_rgba(16,185,129,0.12)] transition hover:border-emerald-200 hover:shadow-md dark:border-slate-800 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-[#fafffd] to-[#ecfdf5] p-5 shadow-[0_6px_22px_-6px_rgba(16,185,129,0.14)] transition hover:border-emerald-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-500 text-white shadow-sm shadow-teal-500/25">
             <Icon name="pill" className="h-4 w-4" />

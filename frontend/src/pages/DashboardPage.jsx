@@ -311,7 +311,7 @@ export default function DashboardPage() {
       <svg
         aria-hidden="true"
         viewBox="0 0 260 260"
-        className="pointer-events-none absolute right-28 -top-8 h-64 w-64 text-blue-500/[0.06] dark:text-cyan-400/[0.04]"
+        className="pointer-events-none absolute right-28 -top-8 z-0 h-64 w-64 text-blue-500/[0.06] dark:text-cyan-400/[0.04]"
         fill="currentColor"
       >
         <circle cx="130" cy="130" r="118" fill="none" stroke="currentColor" strokeWidth="18" />
@@ -402,10 +402,10 @@ export default function DashboardPage() {
       />
 
       {/* Main Analytics Row */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="relative z-10 grid gap-6 lg:grid-cols-3">
         <section
           aria-labelledby="risk-dist-heading"
-          className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 lg:col-span-2"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 lg:col-span-2"
         >
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
