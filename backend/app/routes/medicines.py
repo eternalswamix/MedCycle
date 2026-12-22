@@ -8,7 +8,7 @@ import uuid
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db, read_session
 from app.models import InventoryBatch, Medicine
@@ -57,6 +57,38 @@ def _serialize_medicine(
             earliest_expiry.isoformat() if earliest_expiry else None
         ),
     }
+
+
+def _normalize_strength(value: str | None) -> str:
+    return "".join(str(value or "").split()).lower()
+
+
+def _find_duplicate_medicine(
+    *,
+    org_id: uuid.UUID,
+    store_id: uuid.UUID | None,
+    name: str,
+    dosage_form: str,
+    strength: str,
+    exclude_id: uuid.UUID | None = None,
+):
+    query = db.session.query(Medicine).filter(
+        Medicine.organization_id == org_id,
+        func.lower(func.trim(Medicine.name)) == name.strip().lower(),
+        func.lower(func.trim(Medicine.dosage_form)) == dosage_form.strip().lower(),
+    )
+    if store_id is not None:
+        query = query.filter(Medicine.store_id == store_id)
+    else:
+        query = query.filter(Medicine.store_id.is_(None))
+    if exclude_id is not None:
+        query = query.filter(Medicine.id != exclude_id)
+
+    norm_strength = _normalize_strength(strength)
+    for candidate in query.all():
+        if _normalize_strength(candidate.strength) == norm_strength:
+            return candidate
+    return None
 
 
 @medicines_bp.route("/medicines", methods=["POST"])
@@ -116,6 +148,19 @@ def create_medicine():
     if err or lead_time_days is None:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid reorder_lead_time_days"}), 400
 
+    if _find_duplicate_medicine(
+        org_id=org_id,
+        store_id=store_id,
+        name=name,
+        dosage_form=dosage_form,
+        strength=strength,
+    ) is not None:
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"'{name}' ({dosage_form}, {strength}) already exists in this store catalog.",
+        }), 409
+
     try:
         medicine = Medicine(
             id=uuid.uuid4(),
@@ -151,6 +196,14 @@ def create_medicine():
             "status": "success",
             "data": _serialize_medicine(medicine),
         }), 201
+
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"'{name}' ({dosage_form}, {strength}) already exists in this store catalog.",
+        }), 409
 
     except SQLAlchemyError:
         db.session.rollback()
@@ -241,6 +294,20 @@ def update_medicine(medicine_id):
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid reorder_lead_time_days"}), 400
         medicine.reorder_lead_time_days = val
 
+    if _find_duplicate_medicine(
+        org_id=org_id,
+        store_id=medicine.store_id,
+        name=medicine.name,
+        dosage_form=medicine.dosage_form,
+        strength=medicine.strength,
+        exclude_id=medicine.id,
+    ) is not None:
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"Another medicine entry for '{medicine.name}' ({medicine.dosage_form}, {medicine.strength}) already exists in this store.",
+        }), 409
+
     medicine.updated_at = datetime.now(timezone.utc)
     try:
         record_audit_log(
@@ -255,6 +322,13 @@ def update_medicine(medicine_id):
         db.session.commit()
         invalidate_org_cache(org_id)
         schedule_workspace_warmup(current_app._get_current_object(), org_id, store_id, force=True)
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"Another medicine entry for '{medicine.name}' ({medicine.dosage_form}, {medicine.strength}) already exists in this store.",
+        }), 409
     except SQLAlchemyError:
         db.session.rollback()
         return jsonify({"status": "error", "code": "DATABASE_ERROR", "message": "Failed to update medicine"}), 500

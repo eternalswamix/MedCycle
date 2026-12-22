@@ -7,6 +7,7 @@ from decimal import Decimal
 import uuid
 
 from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db, read_session
@@ -319,26 +320,28 @@ def create_batch():
     batch_number, err = clean_str(data["batch_number"], "batch_number", required=True, min_len=1, max_len=80)
     if err or not batch_number:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid batch_number"}), 400
+    batch_number = " ".join(batch_number.split())
 
     supplier_name, err = clean_str(data.get("supplier_name"), "supplier_name", required=False, max_len=120)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    # Explicit duplicate check works uniformly even if store_id is None in legacy setups
-    dup_query = db.session.query(InventoryBatch).filter(
-        InventoryBatch.organization_id == org_id,
-        InventoryBatch.medicine_id == medicine.id,
-        InventoryBatch.batch_number == batch_number,
+    # Enforce strict organization-wide batch_number uniqueness (case-insensitive, trimmed).
+    existing_batch = (
+        db.session.query(InventoryBatch, Medicine)
+        .join(Medicine, InventoryBatch.medicine_id == Medicine.id)
+        .filter(
+            InventoryBatch.organization_id == org_id,
+            func.upper(func.trim(InventoryBatch.batch_number)) == batch_number.upper(),
+        )
+        .first()
     )
-    if store_id is not None:
-        dup_query = dup_query.filter(InventoryBatch.store_id == store_id)
-    else:
-        dup_query = dup_query.filter(InventoryBatch.store_id.is_(None))
-    if dup_query.first() is not None:
+    if existing_batch is not None:
+        dup_batch, dup_med = existing_batch
         return jsonify({
             "status": "error",
             "code": "CONFLICT",
-            "message": "Batch with this batch_number already exists for this medicine",
+            "message": f"Batch number '{dup_batch.batch_number}' already exists for {dup_med.name}. Batch numbers must always be unique.",
         }), 409
 
     try:
@@ -391,7 +394,7 @@ def create_batch():
         return jsonify({
             "status": "error",
             "code": "CONFLICT",
-            "message": "Batch with this batch_number already exists for this medicine",
+            "message": f"Batch number '{batch_number}' already exists. Batch numbers must always be unique.",
         }), 409
 
     except (SQLAlchemyError, ValueError):
