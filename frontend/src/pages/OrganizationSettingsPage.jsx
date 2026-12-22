@@ -2,18 +2,20 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
   CityInput,
+  PhoneInput,
   SelectInput,
   StateInput,
   TextInput,
+  sanitizeLicenseNumberInput,
   sanitizePinCodeInput,
-  sanitizePhoneInput,
   validateAddress,
   validateCity,
   validateEmail,
   validateGstin,
+  validateLicenseNumber,
+  validateOrganizationName,
   validatePhone,
   validatePinCode,
-  validateRequired,
   validateState,
   validateStoreName,
 } from '../components/forms/index.js';
@@ -57,14 +59,14 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
     if (!canManage || saving) return;
 
     const nextErr = {
-      name: validateRequired(form.name, 'Organization name'),
+      name: validateOrganizationName(form.name, 'Organization name'),
       phone: validatePhone(form.phone, { required: false }),
-      email: validateEmail(form.email, { required: false }),
       address_line1: validateAddress(form.address_line1, 'Street address', { required: false }),
       city: validateCity(form.city, { required: false, state: form.state }),
       state: validateState(form.state, { required: false }),
       pin_code: validatePinCode(form.pin_code, { required: false, state: form.state }),
       gstin: validateGstin(form.gstin),
+      license_number: validateLicenseNumber(form.license_number, 'License number'),
     };
     setErrors(nextErr);
     if (Object.values(nextErr).some(Boolean)) return;
@@ -78,13 +80,12 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
           org_type: form.org_type,
           registration_mode: form.registration_mode,
           phone: form.phone.trim() || null,
-          email: form.email.trim().toLowerCase() || null,
           address_line1: form.address_line1.trim() || null,
           city: form.city.trim() || null,
           state: form.state.trim() || null,
           pin_code: form.pin_code.trim() || null,
           gstin: form.gstin.trim().toUpperCase() || null,
-          license_number: form.license_number.trim() || null,
+          license_number: form.license_number.trim().toUpperCase() || null,
         }),
       });
       await onSaved();
@@ -122,18 +123,14 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
         options={REGISTRATION_MODES}
         disabled={!canManage || saving}
       />
-      <TextInput
+      <PhoneInput
         name="phone"
-        type="tel"
-        inputMode="tel"
         label="Contact phone"
         value={form.phone}
-        onChange={(e) => {
-          const cleanPhone = sanitizePhoneInput(e.target.value);
-          setForm((p) => ({ ...p, phone: cleanPhone }));
+        onChange={(nextPhone) => {
+          setForm((p) => ({ ...p, phone: nextPhone }));
           setErrors((p) => ({ ...p, phone: '' }));
         }}
-        maxLength={18}
         disabled={!canManage || saving}
         error={errors.phone}
       />
@@ -146,8 +143,9 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
             : 'Unique organization email'
         }
         value={form.email}
-        onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-        disabled={!canManage || saving}
+        readOnly
+        disabled
+        hint="Email cannot be changed after creation."
         error={errors.email}
       />
       <TextInput
@@ -217,9 +215,13 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
         name="license_number"
         label="License number"
         value={form.license_number}
-        onChange={(e) => setForm((p) => ({ ...p, license_number: e.target.value }))}
+        onChange={(e) => {
+          setForm((p) => ({ ...p, license_number: sanitizeLicenseNumberInput(e.target.value) }));
+          setErrors((p) => ({ ...p, license_number: '' }));
+        }}
         maxLength={80}
         disabled={!canManage || saving}
+        error={errors.license_number}
       />
 
       {canManage && (
@@ -268,7 +270,7 @@ export default function OrganizationSettingsPage({ embedded = false }) {
     if (creatingOrg) return;
 
     const nextErr = {
-      name: validateRequired(newOrg.name, 'Organization name'),
+      name: validateOrganizationName(newOrg.name, 'Organization name'),
       store_name: validateStoreName(
         newOrg.store_name,
         newOrg.registration_mode === 'single_pharmacy' ? 'Shop name' : 'First branch name'
@@ -417,7 +419,7 @@ export default function OrganizationSettingsPage({ embedded = false }) {
               <TextInput name="name" label={newOrg.registration_mode === 'single_pharmacy' ? 'Shop / Business name' : 'Organization name'} value={newOrg.name} onChange={(e) => setNewOrg((p) => ({ ...p, name: e.target.value }))} required disabled={creatingOrg} error={newOrgErrors.name} />
               <SelectInput name="org_type" label="Organization type" value={newOrg.org_type} onChange={(e) => setNewOrg((p) => ({ ...p, org_type: e.target.value }))} options={ORG_TYPES} disabled={creatingOrg} />
               <TextInput name="email" type="email" label={newOrg.registration_mode === 'single_pharmacy' ? 'Unique shop email' : 'Unique organization email'} value={newOrg.email} onChange={(e) => setNewOrg((p) => ({ ...p, email: e.target.value }))} required disabled={creatingOrg} error={newOrgErrors.email} />
-              <TextInput name="phone" type="tel" inputMode="tel" label="Phone (optional)" value={newOrg.phone} onChange={(e) => setNewOrg((p) => ({ ...p, phone: sanitizePhoneInput(e.target.value) }))} maxLength={18} disabled={creatingOrg} error={newOrgErrors.phone} />
+              <PhoneInput name="phone" label="Phone (optional)" value={newOrg.phone} onChange={(nextPhone) => { setNewOrg((p) => ({ ...p, phone: nextPhone })); setNewOrgErrors((p) => ({ ...p, phone: '' })); }} disabled={creatingOrg} error={newOrgErrors.phone} />
               <TextInput name="store_name" label={newOrg.registration_mode === 'single_pharmacy' ? 'Pharmacy shop name' : 'First branch name'} value={newOrg.store_name} onChange={(e) => setNewOrg((p) => ({ ...p, store_name: e.target.value }))} maxLength={50} required disabled={creatingOrg} error={newOrgErrors.store_name} className="sm:col-span-2" />
               <TextInput name="address_line1" label="Street address" value={newOrg.address_line1} onChange={(e) => setNewOrg((p) => ({ ...p, address_line1: e.target.value }))} maxLength={70} required disabled={creatingOrg} error={newOrgErrors.address_line1} className="sm:col-span-2" />
               <CityInput

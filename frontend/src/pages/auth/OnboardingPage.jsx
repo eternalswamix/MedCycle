@@ -3,18 +3,18 @@ import { useNavigate } from 'react-router-dom';
 import AuthShell from '../../components/auth/AuthShell.jsx';
 import {
   CityInput,
+  PhoneInput,
   SelectInput,
   StateInput,
   TextInput,
-  sanitizePhoneInput,
   sanitizePinCodeInput,
   validateAddress,
   validateCity,
   validateGstin,
+  validateOrganizationName,
   validatePersonName,
   validatePhone,
   validatePinCode,
-  validateRequired,
   validateState,
   validateStoreName,
 } from '../../components/forms/index.js';
@@ -85,7 +85,7 @@ export default function OnboardingPage() {
       gstin: validateGstin(form.gstin),
     };
     if (mode === 'multi_store') {
-      next.organization_name = validateRequired(form.organization_name, 'Organization name');
+      next.organization_name = validateOrganizationName(form.organization_name, 'Organization name');
     }
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
@@ -228,18 +228,14 @@ export default function OnboardingPage() {
             disabled={submitting}
             error={errors.owner_name}
           />
-          <TextInput
+          <PhoneInput
             name="phone"
-            type="tel"
-            inputMode="tel"
             label="Phone number"
             value={form.phone}
-            onChange={(e) => {
-              const cleanPhone = sanitizePhoneInput(e.target.value);
-              setForm((p) => ({ ...p, phone: cleanPhone }));
+            onChange={(nextPhone) => {
+              setForm((p) => ({ ...p, phone: nextPhone }));
               setErrors((p) => ({ ...p, phone: '' }));
             }}
-            maxLength={18}
             required
             disabled={submitting}
             error={errors.phone}

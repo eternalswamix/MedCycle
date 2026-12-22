@@ -46,15 +46,19 @@ from app.services.security import (
     find_email_conflict,
     normalize_email,
     parse_uuid_value,
+    validate_and_normalize_phone,
+    validate_business_name,
     validate_email_format,
     validate_gstin_format,
     validate_indian_city,
     validate_indian_state,
+    validate_license_number,
     validate_phone_details,
     validate_phone_format,
     validate_pin_code_details,
     validate_pin_code_format,
     validate_place_name,
+    validate_store_code,
 )
 
 orgs_bp = Blueprint("organizations", __name__)
@@ -134,7 +138,7 @@ def create_organization():
     if not isinstance(data, dict):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
-    name, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+    name, err = validate_business_name(data.get("name"), "name", required=True, min_len=2, max_len=150)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -146,13 +150,9 @@ def create_organization():
     if reg_mode not in VALID_REG_MODES:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid registration_mode"}), 400
 
-    phone, err = clean_str(data.get("phone"), "phone", required=False, max_len=20)
+    phone, err = validate_and_normalize_phone(data.get("phone"), "phone", required=False)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-    if phone:
-        phone_err = validate_phone_details(phone)
-        if phone_err:
-            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": phone_err}), 400
 
     email, err = normalize_email(data.get("email"), "email", required=False)
     if err:
@@ -192,11 +192,13 @@ def create_organization():
     if gstin and not validate_gstin_format(gstin):
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid 15-character GSTIN"}), 400
 
-    license_number, err = clean_str(data.get("license_number"), "license_number", required=False, max_len=80)
+    license_number, err = validate_license_number(data.get("license_number"), "license_number", required=False)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    store_name, err = clean_str(data.get("store_name") or f"{name} - Main Branch", "store_name", required=True, min_len=2, max_len=50)
+    store_name, err = validate_business_name(
+        data.get("store_name") or f"{name} - Main Branch", "store_name", required=True, min_len=2, max_len=50
+    )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -346,7 +348,7 @@ def update_organization(org_id):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
     if "name" in data:
-        val, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+        val, err = validate_business_name(data.get("name"), "name", required=True, min_len=2, max_len=150)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         org.name = val
@@ -375,25 +377,35 @@ def update_organization(org_id):
                 }), 409
         org.registration_mode = candidate_mode
 
-    for str_field, max_len in (("phone", 20), ("email", 150), ("address_line1", 70), ("address_line2", 70), ("city", 100), ("state", 100), ("pin_code", 6), ("license_number", 80)):
+    for str_field, max_len in (("phone", 25), ("email", 150), ("address_line1", 70), ("address_line2", 70), ("city", 100), ("state", 100), ("pin_code", 6), ("license_number", 80)):
         if str_field in data:
             if str_field == "email":
                 val, err = normalize_email(data.get("email"), "email", required=False)
                 if err:
                     return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-                conflict = find_email_conflict(val, check_org=True, check_store=False, exclude_org_id=org.id)
-                if conflict is not None:
-                    code, msg = conflict
-                    return jsonify({"status": "error", "code": code, "message": msg}), 409
-                setattr(org, str_field, val)
+                existing_org_email = org.email.strip().lower() if org.email else None
+                if val != existing_org_email:
+                    return jsonify({
+                        "status": "error",
+                        "code": "EMAIL_IMMUTABLE",
+                        "message": "Organization email cannot be changed after creation.",
+                    }), 400
+                continue
+            if str_field == "phone":
+                val, phone_err = validate_and_normalize_phone(data.get("phone"), "phone", required=False)
+                if phone_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": phone_err}), 400
+                org.phone = val
+                continue
+            if str_field == "license_number":
+                val, lic_err = validate_license_number(data.get("license_number"), "license_number", required=False)
+                if lic_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": lic_err}), 400
+                org.license_number = val
                 continue
             val, err = clean_str(data.get(str_field), str_field, required=False, max_len=max_len)
             if err:
                 return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-            if str_field == "phone" and val:
-                phone_err = validate_phone_details(val)
-                if phone_err:
-                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": phone_err}), 400
             if str_field == "city" and val:
                 if not validate_place_name(val):
                     return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Enter a valid city name"}), 400
@@ -520,7 +532,7 @@ def create_store():
     if not isinstance(data, dict):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
-    name, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=50)
+    name, err = validate_business_name(data.get("name"), "name", required=True, min_len=2, max_len=50)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -528,17 +540,13 @@ def create_store():
     if store_type not in VALID_STORE_TYPES:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid store_type"}), 400
 
-    store_code, err = clean_str(data.get("store_code"), "store_code", required=False, max_len=40)
+    store_code, err = validate_store_code(data.get("store_code"), "store_code", required=False)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    phone, err = clean_str(data.get("phone"), "phone", required=False, max_len=20)
+    phone, err = validate_and_normalize_phone(data.get("phone"), "phone", required=False)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-    if phone:
-        phone_err = validate_phone_details(phone)
-        if phone_err:
-            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": phone_err}), 400
 
     existing_count = db.session.query(Store).filter(Store.organization_id == ctx.organization.id).count()
     if ctx.organization.registration_mode != "multi_store" and existing_count >= 1:
@@ -591,7 +599,7 @@ def create_store():
     if gstin and not validate_gstin_format(gstin):
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid 15-character GSTIN"}), 400
 
-    license_number, err = clean_str(data.get("license_number"), "license_number", required=False, max_len=80)
+    license_number, err = validate_license_number(data.get("license_number"), "license_number", required=False)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -674,7 +682,7 @@ def update_store(store_id):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
     if "name" in data:
-        val, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=50)
+        val, err = validate_business_name(data.get("name"), "name", required=True, min_len=2, max_len=50)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         store.name = val
@@ -685,25 +693,41 @@ def update_store(store_id):
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid store_type"}), 400
         store.store_type = val
 
-    for field, max_len in (("store_code", 40), ("phone", 20), ("email", 150), ("address_line1", 70), ("address_line2", 70), ("city", 100), ("state", 100), ("pin_code", 6), ("license_number", 80)):
+    for field, max_len in (("store_code", 40), ("phone", 25), ("email", 150), ("address_line1", 70), ("address_line2", 70), ("city", 100), ("state", 100), ("pin_code", 6), ("license_number", 80)):
         if field in data:
             if field == "email":
                 val, err = normalize_email(data.get("email"), "email", required=False)
                 if err:
                     return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-                conflict = find_email_conflict(val, check_org=False, check_store=True, exclude_store_id=store.id)
-                if conflict is not None:
-                    code, msg = conflict
-                    return jsonify({"status": "error", "code": code, "message": msg}), 409
-                setattr(store, field, val)
+                existing_store_email = store.email.strip().lower() if store.email else None
+                if val != existing_store_email:
+                    return jsonify({
+                        "status": "error",
+                        "code": "EMAIL_IMMUTABLE",
+                        "message": "Store email cannot be changed after creation.",
+                    }), 400
+                continue
+            if field == "store_code":
+                val, code_err = validate_store_code(data.get("store_code"), "store_code", required=False)
+                if code_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": code_err}), 400
+                store.store_code = val
+                continue
+            if field == "phone":
+                val, phone_err = validate_and_normalize_phone(data.get("phone"), "phone", required=False)
+                if phone_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": phone_err}), 400
+                store.phone = val
+                continue
+            if field == "license_number":
+                val, lic_err = validate_license_number(data.get("license_number"), "license_number", required=False)
+                if lic_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": lic_err}), 400
+                store.license_number = val
                 continue
             val, err = clean_str(data.get(field), field, required=False, max_len=max_len)
             if err:
                 return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-            if field == "phone" and val:
-                phone_err = validate_phone_details(val)
-                if phone_err:
-                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": phone_err}), 400
             if field == "city" and val:
                 if not validate_place_name(val):
                     return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Enter a valid city name"}), 400

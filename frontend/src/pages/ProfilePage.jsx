@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
+  PhoneInput,
   SelectInput,
   TextInput,
-  sanitizePhoneInput,
   validatePassword,
   validatePersonName,
   validatePhone,
@@ -89,18 +89,14 @@ function ProfileDetailsForm({
         disabled={saving}
         error={errors.full_name}
       />
-      <TextInput
+      <PhoneInput
         name="phone"
-        type="tel"
-        inputMode="tel"
         label="Phone number"
         value={form.phone}
-        onChange={(e) => {
-          const cleanPhone = sanitizePhoneInput(e.target.value);
-          setForm((p) => ({ ...p, phone: cleanPhone }));
+        onChange={(nextPhone) => {
+          setForm((p) => ({ ...p, phone: nextPhone }));
           setErrors((p) => ({ ...p, phone: '' }));
         }}
-        maxLength={18}
         disabled={saving}
         error={errors.phone}
       />

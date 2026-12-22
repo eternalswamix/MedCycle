@@ -18,10 +18,18 @@ from flask import g, jsonify, request
 from app.services.india_locations import CITY_STATE_ROWS, INDIAN_STATE_PIN_PREFIXES
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-PHONE_RE = re.compile(r"^[0-9+\-()\s]{7,20}$")
+PHONE_RE = re.compile(r"^[0-9+\-()\s]{7,25}$")
 PIN_CODE_RE = re.compile(r"^[1-9][0-9]{5}$")
 GSTIN_RE = re.compile(r"^[0-9A-Z]{15}$")
 PERSON_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z\s.'-]{1,19}$")
+BUSINESS_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9\s.'-]*[A-Za-z0-9.])?$")
+STORE_CODE_RE = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+LICENSE_NUMBER_RE = re.compile(r"^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$")
+COUNTRY_DIAL_CODES = (
+    "971", "974", "977", "966", "880",
+    "91", "94", "92", "81", "65", "61", "60", "49", "44", "33",
+    "1",
+)
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 SENSITIVE_KEYS = frozenset({
     "authorization",
@@ -293,30 +301,130 @@ def find_email_conflict(
     return None
 
 
+def validate_and_normalize_phone(
+    value: Any,
+    field_name: str = "phone",
+    *,
+    required: bool = False,
+) -> tuple[str | None, str | None]:
+    """Validate phone with country code + exact 10 local digits and return '+<cc> <10digits>'."""
+    cleaned, err = clean_str(value, field_name, required=required, max_len=25)
+    if err:
+        return None, err
+    if cleaned is None:
+        return None, None
+
+    trimmed = cleaned.strip()
+    if not re.fullmatch(r"[0-9+\-()\s]+", trimmed):
+        return None, "Phone number can only contain country code, digits, spaces, or hyphens"
+
+    if trimmed.startswith("+"):
+        sep_match = re.match(r"^\+(\d{1,3})[\s-]+(.+)$", trimmed)
+        if sep_match:
+            cc_digits = sep_match.group(1)
+            local_digits = re.sub(r"\D", "", sep_match.group(2))
+        else:
+            all_digits = re.sub(r"\D", "", trimmed)
+            matched_cc = next((cc for cc in COUNTRY_DIAL_CODES if all_digits.startswith(cc)), None)
+            if matched_cc is not None:
+                cc_digits = matched_cc
+                local_digits = all_digits[len(matched_cc):]
+            elif len(all_digits) > 10 and len(all_digits) - 10 <= 3:
+                cc_digits = all_digits[: len(all_digits) - 10]
+                local_digits = all_digits[len(all_digits) - 10 :]
+            else:
+                return None, "Select a valid country code and enter a 10-digit phone number"
+        if len(local_digits) != 10:
+            return None, "Phone number must be exactly 10 digits after the country code"
+    else:
+        digits = re.sub(r"\D", "", trimmed)
+        if len(digits) != 10:
+            return None, "Phone number must be exactly 10 digits"
+        cc_digits = "91"
+        local_digits = digits
+
+    if len(set(local_digits)) == 1 or local_digits in {"1234567890", "0123456789"}:
+        return None, "Enter a genuine 10-digit phone number"
+    if cc_digits == "91" and local_digits[0] not in "6789":
+        return None, "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9"
+
+    return f"+{cc_digits} {local_digits}", None
+
+
 def validate_phone_details(phone: str | None) -> str | None:
-    """Return a clear error message if phone number is malformed or uses dummy/invalid digits."""
-    if not phone:
-        return "Phone number is required"
-    trimmed = phone.strip()
-    if not PHONE_RE.match(trimmed):
-        return "Phone number can only contain digits, +, -, (), and spaces"
-    digits = re.sub(r"\D", "", trimmed)
-    if len(digits) < 10 or len(digits) > 15:
-        return "Enter a valid phone number (10 to 15 digits)"
-    if len(set(digits)) == 1 or digits in {"1234567890", "0123456789"}:
-        return "Enter a genuine phone number"
-    local_ten = None
-    if len(digits) == 10:
-        local_ten = digits
-    elif len(digits) == 12 and digits.startswith("91"):
-        local_ten = digits[2:]
-    if local_ten is not None and local_ten[0] not in "6789":
-        return "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9"
-    return None
+    """Return a clear error message if phone number does not have country code + exact 10 digits."""
+    _, err = validate_and_normalize_phone(phone, required=True)
+    return err
 
 
 def validate_phone_format(phone: str | None) -> bool:
     return validate_phone_details(phone) is None
+
+
+def validate_business_name(
+    value: Any,
+    field_name: str = "name",
+    *,
+    required: bool = True,
+    min_len: int = 2,
+    max_len: int = 50,
+) -> tuple[str | None, str | None]:
+    """Validate shop/store/organization names and block disallowed special characters."""
+    cleaned, err = clean_str(value, field_name, required=required, min_len=min_len, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if len(normalized) < min_len:
+        return None, f"{field_name} must be at least {min_len} characters"
+    if len(normalized) > max_len:
+        return None, f"{field_name} must not exceed {max_len} characters"
+    if not BUSINESS_NAME_RE.match(normalized) or not re.search(r"[A-Za-z]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, dots, hyphens, or apostrophes "
+            "(no special characters)"
+        )
+    if re.search(r"[.'-]{2,}", normalized):
+        return None, f"{field_name} cannot contain consecutive punctuation"
+    return normalized, None
+
+
+def validate_store_code(
+    value: Any,
+    field_name: str = "store_code",
+    *,
+    required: bool = False,
+) -> tuple[str | None, str | None]:
+    """Validate store code allowing only letters, numbers, and single hyphens."""
+    cleaned, err = clean_str(value, field_name, required=required, max_len=40)
+    if err or not cleaned:
+        return None, err
+    normalized = cleaned.upper()
+    if len(normalized) < 2:
+        return None, f"{field_name} must be at least 2 characters"
+    if not STORE_CODE_RE.match(normalized):
+        return None, f"{field_name} can only contain letters, numbers, and hyphens (e.g. BLR-02)"
+    return normalized, None
+
+
+def validate_license_number(
+    value: Any,
+    field_name: str = "license_number",
+    *,
+    required: bool = False,
+) -> tuple[str | None, str | None]:
+    """Validate pharmacy/drug license number allowing only letters, numbers, hyphens, and slashes."""
+    cleaned, err = clean_str(value, field_name, required=required, max_len=80)
+    if err or not cleaned:
+        return None, err
+    normalized = cleaned.upper()
+    if len(normalized) < 3:
+        return None, f"{field_name} must be at least 3 characters"
+    if not LICENSE_NUMBER_RE.match(normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, hyphens (-), and slashes (/) "
+            "(no spaces or special characters)"
+        )
+    return normalized, None
 
 
 def validate_person_name(value: Any, field_name: str = "full_name") -> tuple[str | None, str | None]:

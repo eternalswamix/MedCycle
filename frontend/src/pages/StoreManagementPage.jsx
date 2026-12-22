@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CityInput,
+  PhoneInput,
   SelectInput,
   StateInput,
   TextInput,
-  sanitizePhoneInput,
+  sanitizeLicenseNumberInput,
   sanitizePinCodeInput,
+  sanitizeStoreCodeInput,
   validateAddress,
   validateCity,
   validateEmail,
   validateGstin,
+  validateLicenseNumber,
   validatePhone,
   validatePinCode,
   validateState,
+  validateStoreCode,
   validateStoreName,
 } from '../components/forms/index.js';
 import Icon from '../components/ui/Icon.jsx';
@@ -141,13 +145,15 @@ export default function StoreManagementPage({ embedded = false }) {
 
     const nextErr = {
       name: validateStoreName(form.name, 'Store name'),
+      store_code: validateStoreCode(form.store_code, 'Store code'),
       address_line1: validateAddress(form.address_line1, 'Street address'),
       city: validateCity(form.city, { state: form.state }),
       state: validateState(form.state),
       pin_code: validatePinCode(form.pin_code, { state: form.state }),
       phone: validatePhone(form.phone, { required: false }),
-      email: validateEmail(form.email, { required: false }),
+      email: editingStore ? '' : validateEmail(form.email, { required: false }),
       gstin: validateGstin(form.gstin),
+      license_number: validateLicenseNumber(form.license_number, 'License number'),
     };
     setErrors(nextErr);
     setServerError('');
@@ -156,18 +162,20 @@ export default function StoreManagementPage({ embedded = false }) {
     setSaving(true);
     try {
       const payload = {
-        ...form,
         name: form.name.trim(),
-        store_code: form.store_code.trim() || null,
+        store_code: form.store_code.trim().toUpperCase() || null,
+        store_type: form.store_type,
         phone: form.phone.trim() || null,
-        email: form.email.trim().toLowerCase() || null,
         address_line1: form.address_line1.trim(),
         city: form.city.trim(),
         state: form.state.trim(),
         pin_code: form.pin_code.trim(),
         gstin: form.gstin.trim().toUpperCase() || null,
-        license_number: form.license_number.trim() || null,
+        license_number: form.license_number.trim().toUpperCase() || null,
       };
+      if (!editingStore) {
+        payload.email = form.email.trim().toLowerCase() || null;
+      }
 
       if (editingStore) {
         await apiRequest(`/stores/${editingStore.id}`, {
@@ -370,11 +378,11 @@ export default function StoreManagementPage({ embedded = false }) {
               </div>
             )}
             <form onSubmit={handleSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
-              <TextInput name="name" label="Store / branch name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} maxLength={50} required disabled={saving} error={errors.name} />
+              <TextInput name="name" label="Store / branch name" value={form.name} onChange={(e) => { setForm((p) => ({ ...p, name: e.target.value })); setErrors((p) => ({ ...p, name: '' })); }} maxLength={50} required disabled={saving} error={errors.name} />
               <SelectInput name="store_type" label="Store type" value={form.store_type} onChange={(e) => setForm((p) => ({ ...p, store_type: e.target.value }))} options={STORE_TYPES} disabled={saving} />
-              <TextInput name="store_code" label="Store code (optional)" value={form.store_code} onChange={(e) => setForm((p) => ({ ...p, store_code: e.target.value }))} placeholder="BLR-02" maxLength={40} disabled={saving} />
-              <TextInput name="phone" type="tel" inputMode="tel" label="Phone" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: sanitizePhoneInput(e.target.value) }))} maxLength={18} disabled={saving} error={errors.phone} />
-              <TextInput name="email" type="email" label="Unique store / shop email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="branch@pharmacy.com" maxLength={150} disabled={saving} error={errors.email} className="sm:col-span-2" />
+              <TextInput name="store_code" label="Store code (optional)" value={form.store_code} onChange={(e) => { setForm((p) => ({ ...p, store_code: sanitizeStoreCodeInput(e.target.value) })); setErrors((p) => ({ ...p, store_code: '' })); }} placeholder="BLR-02" maxLength={40} disabled={saving} error={errors.store_code} />
+              <PhoneInput name="phone" label="Phone" value={form.phone} onChange={(nextPhone) => { setForm((p) => ({ ...p, phone: nextPhone })); setErrors((p) => ({ ...p, phone: '' })); }} disabled={saving} error={errors.phone} />
+              <TextInput name="email" type="email" label="Unique store / shop email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="branch@pharmacy.com" maxLength={150} readOnly={Boolean(editingStore)} disabled={saving || Boolean(editingStore)} hint={editingStore ? 'Email cannot be changed after creation.' : ''} error={errors.email} className="sm:col-span-2" />
               <TextInput name="address_line1" label="Street address" value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} maxLength={70} required disabled={saving} error={errors.address_line1} className="sm:col-span-2" />
               <CityInput
                 name="city"
@@ -425,7 +433,7 @@ export default function StoreManagementPage({ embedded = false }) {
                 error={errors.pin_code}
               />
               <TextInput name="gstin" label="GSTIN (optional)" value={form.gstin} onChange={(e) => setForm((p) => ({ ...p, gstin: e.target.value }))} maxLength={15} disabled={saving} error={errors.gstin} />
-              <TextInput name="license_number" label="License number (optional)" value={form.license_number} onChange={(e) => setForm((p) => ({ ...p, license_number: e.target.value }))} maxLength={80} disabled={saving} className="sm:col-span-2" />
+              <TextInput name="license_number" label="License number (optional)" value={form.license_number} onChange={(e) => { setForm((p) => ({ ...p, license_number: sanitizeLicenseNumberInput(e.target.value) })); setErrors((p) => ({ ...p, license_number: '' })); }} placeholder="DL-KA-2026-104" maxLength={80} disabled={saving} error={errors.license_number} className="sm:col-span-2" />
               <div className="flex justify-end gap-2.5 pt-2 sm:col-span-2">
                 <button type="button" onClick={() => setModalOpen(false)} disabled={saving} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">Cancel</button>
                 <button type="submit" disabled={saving} className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
