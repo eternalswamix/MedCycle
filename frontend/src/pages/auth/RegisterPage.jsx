@@ -3,21 +3,24 @@ import { Link, useNavigate } from 'react-router-dom';
 import AuthShell from '../../components/auth/AuthShell.jsx';
 import {
   CityInput,
+  PhoneInput,
   SelectInput,
   StateInput,
   TextInput,
-  sanitizePhoneInput,
+  sanitizeLicenseNumberInput,
   sanitizePinCodeInput,
   validateAddress,
   validateCity,
   validateEmail,
   validateGstin,
+  validateLicenseNumber,
+  validateOrganizationName,
   validatePassword,
   validatePersonName,
   validatePhone,
   validatePinCode,
-  validateRequired,
   validateState,
+  validateStoreCode,
   validateStoreName,
 } from '../../components/forms/index.js';
 import Icon from '../../components/ui/Icon.jsx';
@@ -92,7 +95,10 @@ export default function RegisterPage() {
     };
 
     if (mode === 'multi_store') {
-      next.organization_name = validateRequired(form.organization_name, 'Organization name');
+      next.organization_name = validateOrganizationName(
+        form.organization_name,
+        'Organization name'
+      );
     }
 
     setErrors(next);
@@ -105,11 +111,13 @@ export default function RegisterPage() {
         form.store_name,
         mode === 'single_pharmacy' ? 'Pharmacy / store name' : 'First store name'
       ),
+      store_code: validateStoreCode(form.store_code, 'Store code'),
       address_line1: validateAddress(form.address_line1, 'Street address'),
       city: validateCity(form.city, { state: form.state }),
       state: validateState(form.state),
       pin_code: validatePinCode(form.pin_code, { state: form.state }),
       gstin: validateGstin(form.gstin),
+      license_number: validateLicenseNumber(form.license_number, 'License number'),
     };
 
     setErrors(next);
@@ -384,19 +392,12 @@ export default function RegisterPage() {
                   error={errors.owner_name}
                   inputClassName="bg-white/90"
                 />
-                <TextInput
+                <PhoneInput
                   name="phone"
-                  type="tel"
-                  inputMode="tel"
                   label="Phone number"
                   value={form.phone}
-                  onChange={(e) => {
-                    const cleanPhone = sanitizePhoneInput(e.target.value);
-                    updateField({ target: { name: 'phone', value: cleanPhone } });
-                  }}
-                  placeholder="+91 98765 43210"
-                  autoComplete="tel"
-                  maxLength={18}
+                  onChange={(nextPhone) => updateField({ target: { name: 'phone', value: nextPhone } })}
+                  placeholder="9876543210"
                   required
                   disabled={submitting}
                   error={errors.phone}
@@ -611,10 +612,18 @@ export default function RegisterPage() {
                   name="license_number"
                   label="License number (optional)"
                   value={form.license_number}
-                  onChange={updateField}
+                  onChange={(e) =>
+                    updateField({
+                      target: {
+                        name: 'license_number',
+                        value: sanitizeLicenseNumberInput(e.target.value),
+                      },
+                    })
+                  }
                   placeholder="DL-KA-2026-104"
                   maxLength={80}
                   disabled={submitting}
+                  error={errors.license_number}
                   inputClassName="bg-white/90"
                 />
               </div>

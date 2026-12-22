@@ -32,16 +32,20 @@ from app.services.security import (
     find_email_conflict,
     normalize_email,
     parse_uuid_value,
+    validate_and_normalize_phone,
+    validate_business_name,
     validate_email_format,
     validate_gstin_format,
     validate_indian_city,
     validate_indian_state,
+    validate_license_number,
     validate_person_name,
     validate_phone_details,
     validate_phone_format,
     validate_pin_code_details,
     validate_pin_code_format,
     validate_place_name,
+    validate_store_code,
 )
 
 auth_bp = Blueprint("auth", __name__)
@@ -319,17 +323,13 @@ def update_profile():
         profile.full_name = full_name
 
     if "phone" in data:
-        phone, err = clean_str(data.get("phone"), "phone", required=False, max_len=20)
+        phone, err = validate_and_normalize_phone(data.get("phone"), "phone", required=False)
         if err:
-            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
-        if phone:
-            phone_err = validate_phone_details(phone)
-            if phone_err:
-                return jsonify({
-                    "status": "error",
-                    "code": "VALIDATION_ERROR",
-                    "message": phone_err,
-                }), 400
+            return jsonify({
+                "status": "error",
+                "code": "VALIDATION_ERROR",
+                "message": err,
+            }), 400
         profile.phone = phone
 
     if "default_organization_id" in data:
@@ -452,13 +452,12 @@ def register_workspace():
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    phone, err = clean_str(data.get("phone"), "phone", required=True, min_len=10, max_len=20)
-    phone_err = validate_phone_details(phone) if not err else err
-    if err or phone_err:
+    phone, err = validate_and_normalize_phone(data.get("phone"), "phone", required=True)
+    if err:
         return jsonify({
             "status": "error",
             "code": "VALIDATION_ERROR",
-            "message": phone_err,
+            "message": err,
         }), 400
 
     contact_email, err = normalize_email(
@@ -487,7 +486,7 @@ def register_workspace():
             "message": err,
         }), 400
 
-    store_name, err = clean_str(
+    store_name, err = validate_business_name(
         store_payload.get("store_name") or data.get("store_name") or data.get("pharmacy_name"),
         "store_name",
         required=True,
@@ -498,9 +497,15 @@ def register_workspace():
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
     if reg_mode == "single_pharmacy":
-        org_name = clean_str(
-            data.get("organization_name") or store_name, "organization_name", required=True, min_len=2, max_len=50
-        )[0]
+        org_name, org_err = validate_business_name(
+            data.get("organization_name") or store_name,
+            "organization_name",
+            required=True,
+            min_len=2,
+            max_len=50,
+        )
+        if org_err:
+            return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": org_err}), 400
         org_type = str(data.get("org_type") or "pharmacy").strip()
         single_shop_email = branch_email or contact_email
         conflict = find_email_conflict(single_shop_email, check_org=True, check_store=True)
@@ -510,7 +515,7 @@ def register_workspace():
         resolved_org_email = single_shop_email
         resolved_store_email = single_shop_email
     else:
-        org_name, err = clean_str(
+        org_name, err = validate_business_name(
             data.get("organization_name"), "organization_name", required=True, min_len=2, max_len=150
         )
         if err:
@@ -607,20 +612,18 @@ def register_workspace():
             "message": "GSTIN must be a valid 15-character alphanumeric identifier",
         }), 400
 
-    license_number, err = clean_str(
+    license_number, err = validate_license_number(
         store_payload.get("license_number") or data.get("license_number"),
         "license_number",
         required=False,
-        max_len=80,
     )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    store_code, err = clean_str(
+    store_code, err = validate_store_code(
         store_payload.get("store_code") or "MAIN-01",
         "store_code",
         required=False,
-        max_len=40,
     )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400

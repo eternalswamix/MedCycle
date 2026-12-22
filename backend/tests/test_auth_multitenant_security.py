@@ -753,14 +753,14 @@ class AuthMultiTenantSecurityTestCase(unittest.TestCase):
         self.assertEqual(dup_branch.status_code, 409)
         self.assertEqual(dup_branch.get_json()["code"], "STORE_EMAIL_ALREADY_EXISTS")
 
-        # Duplicate organization email on PUT /organizations/<id> is rejected (409)
+        # Changing organization email on PUT /organizations/<id> is rejected (email immutable)
         dup_org_update = self.client.put(
             f"/api/v1/organizations/{org_2['id']}",
             headers=self._auth_headers(token_2, org_2["id"]),
             json={"email": "UNIQUESHOP@PHARMACY.COM"},
         )
-        self.assertEqual(dup_org_update.status_code, 409)
-        self.assertEqual(dup_org_update.get_json()["code"], "ORG_EMAIL_ALREADY_EXISTS")
+        self.assertEqual(dup_org_update.status_code, 400)
+        self.assertEqual(dup_org_update.get_json()["code"], "EMAIL_IMMUTABLE")
 
     def test_11_single_pharmacy_vs_multi_store_boundaries(self):
         uid = uuid.uuid4()
@@ -816,6 +816,82 @@ class AuthMultiTenantSecurityTestCase(unittest.TestCase):
         )
         self.assertEqual(downgrade.status_code, 409)
         self.assertEqual(downgrade.get_json()["code"], "MULTI_STORE_HAS_BRANCHES")
+
+    def test_12_strict_validation_phone_names_codes_and_immutable_email(self):
+        uid = uuid.uuid4()
+        token, reg_res = self._register_single_pharmacy(uid, "strict@shop.com", "Strict Pharmacy")
+        org = reg_res.get_json()["data"]["organizations"][0]
+        org_id = org["id"]
+        store_id = org["stores"][0]["id"]
+
+        # Upgrade to multi_store so branch creation tests also apply
+        self.client.put(
+            f"/api/v1/organizations/{org_id}",
+            headers=self._auth_headers(token, org_id),
+            json={"registration_mode": "multi_store"},
+        )
+
+        # 20-digit phone number must be rejected on profile and store
+        bad_profile_phone = self.client.put(
+            "/api/v1/auth/profile",
+            headers=self._auth_headers(token),
+            json={"phone": "+91 12345678901234567890"},
+        )
+        self.assertEqual(bad_profile_phone.status_code, 400)
+
+        bad_store_phone = self.client.put(
+            f"/api/v1/stores/{store_id}",
+            headers=self._auth_headers(token, org_id),
+            json={"phone": "98765432109876543210"},
+        )
+        self.assertEqual(bad_store_phone.status_code, 400)
+
+        # International country code with exact 10 digits must succeed and normalize
+        ok_phone = self.client.put(
+            "/api/v1/auth/profile",
+            headers=self._auth_headers(token),
+            json={"phone": "+1 4155550199"},
+        )
+        self.assertEqual(ok_phone.status_code, 200)
+        self.assertEqual(ok_phone.get_json()["data"]["user"]["phone"], "+1 4155550199")
+
+        # Special characters in store name, store_code, or license_number must be rejected
+        for field, value in (
+            ("name", "Shop@123!"),
+            ("store_code", "BLR@02#"),
+            ("license_number", "DL#KA$2026!"),
+        ):
+            res = self.client.put(
+                f"/api/v1/stores/{store_id}",
+                headers=self._auth_headers(token, org_id),
+                json={field: value},
+            )
+            self.assertEqual(res.status_code, 400, f"Expected 400 for {field}={value}")
+
+        # Editing store email must be rejected while valid updates succeed
+        bad_email = self.client.put(
+            f"/api/v1/stores/{store_id}",
+            headers=self._auth_headers(token, org_id),
+            json={"email": "newemail@shop.com"},
+        )
+        self.assertEqual(bad_email.status_code, 400)
+        self.assertEqual(bad_email.get_json()["code"], "EMAIL_IMMUTABLE")
+
+        valid_update = self.client.put(
+            f"/api/v1/stores/{store_id}",
+            headers=self._auth_headers(token, org_id),
+            json={
+                "name": "Strict Med Store",
+                "store_code": "str-01",
+                "license_number": "dl-ka-2026/104",
+                "phone": "+91 9876543210",
+            },
+        )
+        self.assertEqual(valid_update.status_code, 200)
+        updated_store = valid_update.get_json()["data"]
+        self.assertEqual(updated_store["store_code"], "STR-01")
+        self.assertEqual(updated_store["license_number"], "DL-KA-2026/104")
+        self.assertEqual(updated_store["phone"], "+91 9876543210")
 
 
 if __name__ == "__main__":

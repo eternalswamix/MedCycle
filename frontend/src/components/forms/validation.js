@@ -1,9 +1,29 @@
 import { findCityEntry, findStateEntry, validatePinForState } from '../../config/indianCities.js';
 
+export const COUNTRY_CODES = [
+  { code: '+91', country: 'IN', label: 'India (+91)' },
+  { code: '+1', country: 'US', label: 'US / Canada (+1)' },
+  { code: '+44', country: 'UK', label: 'United Kingdom (+44)' },
+  { code: '+971', country: 'AE', label: 'UAE (+971)' },
+  { code: '+65', country: 'SG', label: 'Singapore (+65)' },
+  { code: '+61', country: 'AU', label: 'Australia (+61)' },
+  { code: '+977', country: 'NP', label: 'Nepal (+977)' },
+  { code: '+880', country: 'BD', label: 'Bangladesh (+880)' },
+  { code: '+94', country: 'LK', label: 'Sri Lanka (+94)' },
+  { code: '+966', country: 'SA', label: 'Saudi Arabia (+966)' },
+  { code: '+974', country: 'QA', label: 'Qatar (+974)' },
+  { code: '+49', country: 'DE', label: 'Germany (+49)' },
+  { code: '+33', country: 'FR', label: 'France (+33)' },
+  { code: '+81', country: 'JP', label: 'Japan (+81)' },
+];
+
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const PHONE_REGEX = /^[0-9+\-()\s]{7,20}$/;
+export const PHONE_REGEX = /^[0-9+\-()\s]{7,25}$/;
 export const PIN_CODE_REGEX = /^[1-9][0-9]{5}$/;
 export const GSTIN_REGEX = /^[0-9A-Z]{15}$/;
+const BUSINESS_NAME_REGEX = /^[A-Za-z0-9](?:[A-Za-z0-9\s.'-]*[A-Za-z0-9.])?$/;
+const STORE_CODE_REGEX = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+const LICENSE_NUMBER_REGEX = /^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$/;
 const PLACE_NAME_REGEX = /^[A-Za-z][A-Za-z\s.'&-]{1,99}$/;
 const BLOCKED_PIN_CODES = new Set([
   '123456',
@@ -85,11 +105,61 @@ export function validatePersonName(value, label = 'Full name') {
   return '';
 }
 
-export function validateStoreName(value, label = 'Store name') {
-  const trimmed = String(value ?? '').trim();
-  if (!trimmed) return `${label} is required.`;
+export function validateBusinessName(value, label = 'Name', { required = true, maxLength = 50 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
   if (trimmed.length < 2) return `${label} must be at least 2 characters.`;
-  if (trimmed.length > 50) return `${label} cannot exceed 50 characters.`;
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!BUSINESS_NAME_REGEX.test(trimmed) || !/[A-Za-z]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, dots, hyphens, or apostrophes (no special characters).`;
+  }
+  if (/[.'-]{2,}/.test(trimmed)) {
+    return `${label} cannot contain consecutive punctuation.`;
+  }
+  return '';
+}
+
+export function validateStoreName(value, label = 'Store name') {
+  return validateBusinessName(value, label, { required: true, maxLength: 50 });
+}
+
+export function validateOrganizationName(value, label = 'Organization name') {
+  return validateBusinessName(value, label, { required: true, maxLength: 150 });
+}
+
+export function sanitizeStoreCodeInput(raw) {
+  return String(raw ?? '')
+    .replace(/[^A-Za-z0-9-]/g, '')
+    .toUpperCase()
+    .slice(0, 40);
+}
+
+export function validateStoreCode(value, label = 'Store code', { required = false } = {}) {
+  const trimmed = String(value ?? '').trim().toUpperCase();
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length < 2) return `${label} must be at least 2 characters.`;
+  if (trimmed.length > 40) return `${label} cannot exceed 40 characters.`;
+  if (!STORE_CODE_REGEX.test(trimmed)) {
+    return `${label} can only contain letters, numbers, and hyphens (e.g. BLR-02).`;
+  }
+  return '';
+}
+
+export function sanitizeLicenseNumberInput(raw) {
+  return String(raw ?? '')
+    .replace(/[^A-Za-z0-9/-]/g, '')
+    .toUpperCase()
+    .slice(0, 80);
+}
+
+export function validateLicenseNumber(value, label = 'License number', { required = false } = {}) {
+  const trimmed = String(value ?? '').trim().toUpperCase();
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length < 3) return `${label} must be at least 3 characters.`;
+  if (trimmed.length > 80) return `${label} cannot exceed 80 characters.`;
+  if (!LICENSE_NUMBER_REGEX.test(trimmed)) {
+    return `${label} can only contain letters, numbers, hyphens (-), and slashes (/) (no special characters).`;
+  }
   return '';
 }
 
@@ -144,6 +214,49 @@ export function validatePassword(value, { minLength = 8 } = {}) {
   return '';
 }
 
+const DIAL_CODES_LONGEST_FIRST = [...COUNTRY_CODES]
+  .map((entry) => entry.code.slice(1))
+  .sort((a, b) => b.length - a.length);
+
+export function parsePhoneParts(raw, defaultCode = '+91') {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) {
+    return { countryCode: defaultCode || '+91', localNumber: '' };
+  }
+  if (trimmed.startsWith('+')) {
+    const sepMatch = trimmed.match(/^\+(\d{1,3})[\s-]+(.*)$/);
+    if (sepMatch) {
+      return {
+        countryCode: `+${sepMatch[1]}`,
+        localNumber: sepMatch[2].replace(/\D/g, '').slice(0, 10),
+      };
+    }
+    const allDigits = trimmed.replace(/\D/g, '');
+    const matchedCc = DIAL_CODES_LONGEST_FIRST.find((cc) => allDigits.startsWith(cc));
+    if (matchedCc) {
+      return {
+        countryCode: `+${matchedCc}`,
+        localNumber: allDigits.slice(matchedCc.length, matchedCc.length + 10),
+      };
+    }
+  }
+  return {
+    countryCode: defaultCode || '+91',
+    localNumber: trimmed.replace(/\D/g, '').slice(0, 10),
+  };
+}
+
+export function formatPhoneWithCode(countryCode, localNumber) {
+  const digits = String(localNumber ?? '').replace(/\D/g, '').slice(0, 10);
+  if (!digits) return '';
+  const cc = countryCode && String(countryCode).startsWith('+') ? countryCode : '+91';
+  return `${cc} ${digits}`;
+}
+
+export function sanitizeLocalPhoneInput(raw) {
+  return String(raw ?? '').replace(/\D/g, '').slice(0, 10);
+}
+
 export function sanitizePhoneInput(raw) {
   return String(raw ?? '').replace(/[^0-9+\-()\s]/g, '').slice(0, 18);
 }
@@ -152,22 +265,42 @@ export function validatePhone(value, { required = true } = {}) {
   const trimmed = String(value ?? '').trim();
   if (!trimmed) return required ? 'Phone number is required.' : '';
   if (!PHONE_REGEX.test(trimmed)) {
-    return 'Enter a valid 10-digit mobile number (e.g. +91 98765 43210).';
+    return 'Enter a valid 10-digit mobile number with country code.';
   }
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length < 10 || digits.length > 15) {
-    return 'Phone number must contain 10 to 15 digits.';
+
+  let countryCode = '+91';
+  let localDigits = '';
+
+  if (trimmed.startsWith('+')) {
+    const sepMatch = trimmed.match(/^\+(\d{1,3})[\s-]+(.+)$/);
+    if (sepMatch) {
+      countryCode = `+${sepMatch[1]}`;
+      localDigits = sepMatch[2].replace(/\D/g, '');
+    } else {
+      const allDigits = trimmed.replace(/\D/g, '');
+      const matchedCc = DIAL_CODES_LONGEST_FIRST.find((cc) => allDigits.startsWith(cc));
+      if (matchedCc) {
+        countryCode = `+${matchedCc}`;
+        localDigits = allDigits.slice(matchedCc.length);
+      } else if (allDigits.length > 10 && allDigits.length - 10 <= 3) {
+        countryCode = `+${allDigits.slice(0, allDigits.length - 10)}`;
+        localDigits = allDigits.slice(allDigits.length - 10);
+      }
+    }
+    if (localDigits.length !== 10) {
+      return 'Phone number must be exactly 10 digits after the country code.';
+    }
+  } else {
+    localDigits = trimmed.replace(/\D/g, '');
+    if (localDigits.length !== 10) {
+      return 'Phone number must be exactly 10 digits.';
+    }
   }
-  if (new Set(digits).size === 1 || digits === '1234567890' || digits === '0123456789') {
-    return 'Enter a genuine phone number.';
+
+  if (new Set(localDigits).size === 1 || localDigits === '1234567890' || localDigits === '0123456789') {
+    return 'Enter a genuine 10-digit phone number.';
   }
-  const localTen =
-    digits.length === 10
-      ? digits
-      : digits.length === 12 && digits.startsWith('91')
-        ? digits.slice(2)
-        : null;
-  if (localTen && !/^[6-9]/.test(localTen)) {
+  if (countryCode === '+91' && !/^[6-9]/.test(localDigits)) {
     return 'Enter a valid 10-digit Indian mobile number starting with 6–9.';
   }
   return '';
