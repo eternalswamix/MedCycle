@@ -117,13 +117,13 @@ export default function SearchableSelect({
           aria-invalid={Boolean(error)}
           disabled={disabled}
           onClick={() => !disabled && setOpen((prev) => !prev)}
-          className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-left text-sm shadow-xs transition focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+          className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-left text-sm shadow-xs transition focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-[#091121] dark:text-slate-100 ${
             error
               ? 'border-red-400 focus:border-red-500 focus:ring-red-200'
               : 'border-slate-300 focus:border-brand-teal focus:ring-brand-teal/20'
           }`}
         >
-          <span className={`truncate ${selectedOption ? 'text-slate-900' : 'text-slate-400'}`}>
+          <span className={`truncate ${selectedOption ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400'}`}>
             {selectedOption ? selectedOption.label : placeholder}
           </span>
           <svg
@@ -141,8 +141,8 @@ export default function SearchableSelect({
         </button>
 
         {open && (
-          <div className="absolute z-40 mt-1.5 w-full rounded-xl border border-slate-200 bg-white shadow-lg">
-            <div className="border-b border-slate-100 p-2">
+          <div className="absolute z-40 mt-1.5 w-full rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-[#0d1629]">
+            <div className="border-b border-slate-100 p-2 dark:border-slate-800">
               <input
                 ref={searchInputRef}
                 type="search"
@@ -153,7 +153,7 @@ export default function SearchableSelect({
                 }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="w-full rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-teal focus:bg-white focus:outline-none"
+                className="w-full rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-teal focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#091121] dark:text-slate-100"
               />
             </div>
 
@@ -163,7 +163,7 @@ export default function SearchableSelect({
               className="max-h-60 overflow-y-auto py-1"
             >
               {filteredOptions.length === 0 ? (
-                <li className="px-3 py-3 text-center text-xs text-slate-500">
+                <li className="px-3 py-3 text-center text-xs text-slate-500 dark:text-slate-400">
                   {emptyText}
                 </li>
               ) : (
@@ -179,10 +179,10 @@ export default function SearchableSelect({
                       onClick={() => selectOption(opt)}
                       className={`cursor-pointer px-3 py-2 text-sm transition-colors ${
                         isSelected
-                          ? 'bg-brand-teal/10 font-medium text-brand-navy'
+                          ? 'bg-brand-teal/10 font-medium text-brand-navy dark:bg-teal-500/20 dark:text-teal-200'
                           : isHighlighted
-                            ? 'bg-slate-100 text-slate-900'
-                            : 'text-slate-700'
+                            ? 'bg-slate-100 text-slate-900 dark:bg-slate-800/80 dark:text-slate-100'
+                            : 'text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       <span className="block truncate">{opt.label}</span>

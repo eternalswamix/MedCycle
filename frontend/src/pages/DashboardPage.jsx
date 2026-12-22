@@ -405,7 +405,7 @@ export default function DashboardPage() {
       <div className="relative z-10 grid gap-6 lg:grid-cols-3">
         <section
           aria-labelledby="risk-dist-heading"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 lg:col-span-2"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-gradient-to-br dark:from-[#0e172a] dark:to-[#0a111f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_30px_-10px_rgba(0,0,0,0.65)] lg:col-span-2"
         >
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">

@@ -45,7 +45,7 @@ export default function UrgentAlertsPanel({
   return (
     <section
       aria-labelledby="urgent-alerts-heading"
-      className="relative z-10 flex flex-col overflow-hidden rounded-2xl border border-rose-200 bg-gradient-to-b from-[#fff1f2] via-[#fff7f7] to-white shadow-[0_6px_22px_-6px_rgba(239,68,68,0.14)] dark:border-slate-700 dark:bg-none dark:bg-slate-900"
+      className="relative z-10 flex flex-col overflow-hidden rounded-2xl border border-rose-200 bg-gradient-to-b from-[#fff1f2] via-[#fff7f7] to-white shadow-[0_6px_22px_-6px_rgba(239,68,68,0.14)] dark:border-rose-500/25 dark:bg-gradient-to-b dark:from-[#1f121b] dark:via-[#111524] dark:to-[#09101f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_30px_-10px_rgba(0,0,0,0.65)]"
     >
       <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-4">
         <div className="flex items-center gap-2">
@@ -108,7 +108,7 @@ export default function UrgentAlertsPanel({
                 <li key={alert.id}>
                   <Link
                     to={`/risk-alerts?risk_level=${encodeURIComponent(alert.risk_level)}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-rose-100/70 bg-white/95 px-3.5 py-2.5 shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition hover:border-rose-200 hover:shadow-sm dark:border-slate-800 dark:bg-slate-800/70"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-rose-100/70 bg-white/95 px-3.5 py-2.5 shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition hover:border-rose-200 hover:shadow-sm dark:border-slate-800 dark:bg-[#0d1629]/90 dark:hover:border-rose-500/35 dark:hover:bg-[#131e36]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span

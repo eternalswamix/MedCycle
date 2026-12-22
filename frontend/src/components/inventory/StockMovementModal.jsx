@@ -7,6 +7,8 @@ import {
   SearchableSelect,
   SelectInput,
   TextInput,
+  validateChannelName,
+  validateNotesText,
   validateNumberField,
   validateRequired,
 } from '../forms/index.js';
@@ -282,7 +284,15 @@ export default function StockMovementModal({
           ? 'No stock is available to deduct for this medicine.'
           : qtyErr,
       record_date: validateRequired(form.record_date, 'Date'),
-      notes: isWriteoffMode ? validateRequired(form.notes, 'Write-off reason') : '',
+      department_or_channel:
+        channelPresets.length > 0
+          ? validateChannelName(form.department_or_channel, 'Channel / Ward')
+          : '',
+      notes: validateNotesText(
+        form.notes,
+        isWriteoffMode ? 'Write-off reason' : 'Notes',
+        { required: isWriteoffMode }
+      ),
     };
     setErrors(nextErr);
     if (Object.values(nextErr).some(Boolean)) return;
@@ -573,9 +583,10 @@ export default function StockMovementModal({
                           : 'Sales Channel (optional)'
                       }
                       value={form.department_or_channel}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, department_or_channel: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        setErrors((p) => ({ ...p, department_or_channel: '' }));
+                        setForm((p) => ({ ...p, department_or_channel: e.target.value }));
+                      }}
                       placeholder={
                         form.mode === 'hospital_ward_usage'
                           ? 'e.g. ICU, OPD, Emergency'
@@ -583,15 +594,17 @@ export default function StockMovementModal({
                       }
                       maxLength={80}
                       disabled={saving}
+                      error={errors.department_or_channel}
                     />
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {channelPresets.map((preset) => (
                         <button
                           key={preset}
                           type="button"
-                          onClick={() =>
-                            setForm((p) => ({ ...p, department_or_channel: preset }))
-                          }
+                          onClick={() => {
+                            setErrors((p) => ({ ...p, department_or_channel: '' }));
+                            setForm((p) => ({ ...p, department_or_channel: preset }));
+                          }}
                           disabled={saving}
                           className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition hover:border-brand-teal hover:bg-teal-50 hover:text-brand-teal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                         >

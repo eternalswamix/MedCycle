@@ -49,7 +49,7 @@ export default function Pagination({
 
   return (
     <div
-      className={`flex flex-col gap-3 border-t border-blue-100/80 bg-slate-50/75 px-5 py-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between ${className}`}
+      className={`flex flex-col gap-3 border-t border-blue-100/80 bg-slate-50/75 px-5 py-3.5 text-xs text-slate-600 dark:border-slate-800/80 dark:bg-[#08101e] dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-start">
         <p className="tabular-nums text-slate-600 dark:text-slate-400">

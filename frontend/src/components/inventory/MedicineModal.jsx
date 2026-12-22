@@ -4,8 +4,11 @@ import {
   NumberInput,
   SelectInput,
   TextInput,
+  validateCategory,
+  validateGenericName,
+  validateMedicineName,
   validateNumberField,
-  validateRequired,
+  validateStrength,
 } from '../forms/index.js';
 import Icon from '../ui/Icon.jsx';
 
@@ -347,9 +350,10 @@ export default function MedicineModal({
     const nextErr = {
       name: duplicateVariantMatch
         ? `${duplicateVariantMatch.name} (${duplicateVariantMatch.dosage_form}, ${duplicateVariantMatch.strength}) already exists.`
-        : validateRequired(form.name, 'Medicine name'),
-      generic_name: validateRequired(form.generic_name, 'Generic name'),
-      strength: validateRequired(form.strength, 'Strength'),
+        : validateMedicineName(form.name, 'Medicine name'),
+      generic_name: validateGenericName(form.generic_name, 'Generic name'),
+      strength: validateStrength(form.strength, 'Strength'),
+      category: validateCategory(form.category, 'Therapeutic category'),
       unit_cost: validateNumberField(form.unit_cost, 'Unit cost', { min: 0 }),
       reorder_lead_time_days: validateNumberField(
         form.reorder_lead_time_days,
@@ -553,17 +557,24 @@ export default function MedicineModal({
                   name="category"
                   label="Therapeutic category"
                   value={form.category}
-                  onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((p) => ({ ...p, category: e.target.value }));
+                    setErrors((p) => ({ ...p, category: '' }));
+                  }}
                   placeholder="Analgesic, Antibiotic, Antidiabetic..."
                   maxLength={60}
                   disabled={saving}
+                  error={errors.category}
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {categoryChips.map((cat) => (
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setForm((p) => ({ ...p, category: cat }))}
+                      onClick={() => {
+                        setForm((p) => ({ ...p, category: cat }));
+                        setErrors((p) => ({ ...p, category: '' }));
+                      }}
                       disabled={saving}
                       className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
                         form.category === cat

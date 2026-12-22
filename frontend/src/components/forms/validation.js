@@ -24,6 +24,14 @@ export const GSTIN_REGEX = /^[0-9A-Z]{15}$/;
 const BUSINESS_NAME_REGEX = /^[A-Za-z0-9](?:[A-Za-z0-9\s.'-]*[A-Za-z0-9.])?$/;
 const STORE_CODE_REGEX = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 const LICENSE_NUMBER_REGEX = /^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$/;
+const STREET_ADDRESS_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s,.'/-]*$/;
+const MEDICINE_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s.'()+-]*$/;
+const GENERIC_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s.'()+/,-]*$/;
+const STRENGTH_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s./%+-]*$/;
+const CATEGORY_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s&./-]*$/;
+const BATCH_NUMBER_REGEX = /^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$/;
+const CHANNEL_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s./'-]*$/;
+const NOTES_TEXT_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s.,'/:()-]*$/;
 const PLACE_NAME_REGEX = /^[A-Za-z][A-Za-z\s.'&-]{1,99}$/;
 const BLOCKED_PIN_CODES = new Set([
   '123456',
@@ -164,10 +172,101 @@ export function validateLicenseNumber(value, label = 'License number', { require
 }
 
 export function validateAddress(value, label = 'Street address', { required = true } = {}) {
-  const trimmed = String(value ?? '').trim();
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
   if (!trimmed) return required ? `${label} is required.` : '';
   if (trimmed.length < 3) return `${label} must be at least 3 characters.`;
   if (trimmed.length > 70) return `${label} cannot exceed 70 characters.`;
+  if (!STREET_ADDRESS_REGEX.test(trimmed) || !/[A-Za-z]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, commas, dots, hyphens, apostrophes, or slashes (no special characters).`;
+  }
+  if (/[.,/'-]{2,}/.test(trimmed)) {
+    return `${label} cannot contain consecutive punctuation.`;
+  }
+  return '';
+}
+
+export function validateMedicineName(value, label = 'Medicine name', { required = true, maxLength = 150 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length < 2) return `${label} must be at least 2 characters.`;
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!MEDICINE_NAME_REGEX.test(trimmed) || !/[A-Za-z]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, dots, hyphens, pluses, apostrophes, or parentheses (no special characters).`;
+  }
+  return '';
+}
+
+export function validateGenericName(value, label = 'Generic name', { required = true, maxLength = 150 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length < 2) return `${label} must be at least 2 characters.`;
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!GENERIC_NAME_REGEX.test(trimmed) || !/[A-Za-z]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, and standard salt separators (+ / - , . parentheses; no special characters).`;
+  }
+  return '';
+}
+
+export function validateStrength(value, label = 'Strength', { required = true, maxLength = 50 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!STRENGTH_REGEX.test(trimmed) || !/[A-Za-z0-9]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, dots, slashes, %, +, or - (no special characters).`;
+  }
+  return '';
+}
+
+export function validateCategory(value, label = 'Category', { required = false, maxLength = 60 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length < 2) return `${label} must be at least 2 characters.`;
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!CATEGORY_NAME_REGEX.test(trimmed) || !/[A-Za-z]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, &, ., -, or / (no special characters).`;
+  }
+  return '';
+}
+
+export function sanitizeBatchNumberInput(raw) {
+  return String(raw ?? '')
+    .replace(/[^A-Za-z0-9/-]/g, '')
+    .toUpperCase()
+    .slice(0, 80);
+}
+
+export function validateBatchNumber(value, label = 'Batch number', { required = true } = {}) {
+  const trimmed = String(value ?? '').trim().toUpperCase();
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length > 80) return `${label} cannot exceed 80 characters.`;
+  if (!BATCH_NUMBER_REGEX.test(trimmed)) {
+    return `${label} can only contain letters, numbers, hyphens (-), and slashes (/) (no spaces or special characters).`;
+  }
+  return '';
+}
+
+export function validateSupplierName(value, label = 'Supplier name') {
+  return validateBusinessName(value, label, { required: false, maxLength: 120 });
+}
+
+export function validateChannelName(value, label = 'Channel / Ward', { required = false, maxLength = 80 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length < 2) return `${label} must be at least 2 characters.`;
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!CHANNEL_NAME_REGEX.test(trimmed) || !/[A-Za-z]/.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, hyphens, slashes, dots, or apostrophes (no special characters).`;
+  }
+  return '';
+}
+
+export function validateNotesText(value, label = 'Notes', { required = false, maxLength = 500 } = {}) {
+  const trimmed = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!trimmed) return required ? `${label} is required.` : '';
+  if (trimmed.length > maxLength) return `${label} cannot exceed ${maxLength} characters.`;
+  if (!NOTES_TEXT_REGEX.test(trimmed)) {
+    return `${label} can only contain letters, numbers, spaces, and basic punctuation (. , - / : ' parentheses; no special characters).`;
+  }
   return '';
 }
 

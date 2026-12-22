@@ -93,7 +93,7 @@ export default function DashboardKpiCards({
   return (
     <div className="relative z-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {/* 1. Total Stock Value */}
-      <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-white via-[#fbfdff] to-[#eff6ff] p-5 shadow-[0_6px_22px_-6px_rgba(37,99,235,0.14)] transition hover:border-blue-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-white via-[#fbfdff] to-[#eff6ff] p-5 shadow-[0_6px_22px_-6px_rgba(37,99,235,0.14)] transition hover:border-blue-300 hover:shadow-md dark:border-blue-500/20 dark:bg-gradient-to-br dark:from-[#0f1b33] dark:via-[#0b1425] dark:to-[#09101f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_-10px_rgba(0,0,0,0.65)] dark:hover:border-blue-400/35">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-600/25">
             <Icon name="inventory" className="h-4 w-4" />
@@ -130,7 +130,7 @@ export default function DashboardKpiCards({
       </div>
 
       {/* 2. Expiring Soon */}
-      <div className="rounded-2xl border border-orange-200 bg-gradient-to-br from-white via-[#fffdfb] to-[#fff4ed] p-5 shadow-[0_6px_22px_-6px_rgba(249,115,22,0.14)] transition hover:border-orange-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-orange-200 bg-gradient-to-br from-white via-[#fffdfb] to-[#fff4ed] p-5 shadow-[0_6px_22px_-6px_rgba(249,115,22,0.14)] transition hover:border-orange-300 hover:shadow-md dark:border-amber-500/20 dark:bg-gradient-to-br dark:from-[#1b1615] dark:via-[#0e1424] dark:to-[#09101f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_-10px_rgba(0,0,0,0.65)] dark:hover:border-amber-400/35">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm shadow-amber-500/25">
             <Icon name="warning" className="h-4 w-4" />
@@ -167,7 +167,7 @@ export default function DashboardKpiCards({
       </div>
 
       {/* 3. At-Risk Batches */}
-      <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-white via-[#fcfbff] to-[#f4f1ff] p-5 shadow-[0_6px_22px_-6px_rgba(139,92,246,0.14)] transition hover:border-violet-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-white via-[#fcfbff] to-[#f4f1ff] p-5 shadow-[0_6px_22px_-6px_rgba(139,92,246,0.14)] transition hover:border-violet-300 hover:shadow-md dark:border-violet-500/20 dark:bg-gradient-to-br dark:from-[#15132b] dark:via-[#0d1424] dark:to-[#09101f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_-10px_rgba(0,0,0,0.65)] dark:hover:border-violet-400/35">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm shadow-emerald-500/25">
             <Icon name="shield" className="h-4 w-4" />
@@ -204,7 +204,7 @@ export default function DashboardKpiCards({
       </div>
 
       {/* 4. Stock Health */}
-      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-[#fafffd] to-[#ecfdf5] p-5 shadow-[0_6px_22px_-6px_rgba(16,185,129,0.14)] transition hover:border-emerald-300 hover:shadow-md dark:border-slate-700 dark:bg-none dark:bg-slate-900">
+      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-[#fafffd] to-[#ecfdf5] p-5 shadow-[0_6px_22px_-6px_rgba(16,185,129,0.14)] transition hover:border-emerald-300 hover:shadow-md dark:border-emerald-500/20 dark:bg-gradient-to-br dark:from-[#0c1d1c] dark:via-[#0c1424] dark:to-[#09101f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_-10px_rgba(0,0,0,0.65)] dark:hover:border-emerald-400/35">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-500 text-white shadow-sm shadow-teal-500/25">
             <Icon name="pill" className="h-4 w-4" />

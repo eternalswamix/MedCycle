@@ -82,7 +82,7 @@ export default function Layout() {
       : 'lg:pl-60';
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_right,_rgba(191,219,254,0.45),_transparent_55%),radial-gradient(ellipse_at_top_left,_rgba(204,251,241,0.35),_transparent_45%),linear-gradient(to_bottom,_#f3f7fd,_#f8fafc)] text-slate-800 dark:bg-none dark:bg-[#09111e]">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_right,_rgba(191,219,254,0.45),_transparent_55%),radial-gradient(ellipse_at_top_left,_rgba(204,251,241,0.35),_transparent_45%),linear-gradient(to_bottom,_#f3f7fd,_#f8fafc)] text-slate-800 dark:bg-[#050a14] dark:bg-[radial-gradient(ellipse_at_top_right,_rgba(37,99,235,0.16),_transparent_55%),radial-gradient(ellipse_at_top_left,_rgba(20,184,166,0.11),_transparent_45%)] dark:text-slate-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-brand-navy focus:shadow-md"

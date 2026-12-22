@@ -23,7 +23,7 @@ function SidebarToggleButton({ sidebarSide, isDesktopOpen, isMobileOpen, onToggl
       title={isOpen ? 'Close sidebar' : 'Open sidebar'}
       aria-controls="app-sidebar"
       aria-expanded={isOpen}
-      className="rounded-xl border border-slate-200/80 bg-white p-1.5 text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal"
+      className="rounded-xl border border-slate-200/80 bg-white p-1.5 text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-700"
     >
       <Icon name={sidebarIcon} className="h-4 w-4" />
     </button>
@@ -108,7 +108,7 @@ export default function Header({
   const topAlerts = dashSummary?.top_alerts ?? [];
 
   return (
-    <header className="sticky top-0 z-20 grid h-16 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-slate-200/75 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/85 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-20 grid h-16 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-slate-200/75 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800/90 dark:bg-[#081020]/85 dark:shadow-[0_1px_0_rgba(255,255,255,0.04)] sm:px-6 lg:px-8">
       <div className="flex min-w-0 items-center justify-start gap-2.5 sm:gap-3">
         {!isRight && (
           <SidebarToggleButton

@@ -15,10 +15,11 @@ from app.services.org_context import get_authorized_context
 from app.services.rbac import record_audit_log
 from app.services.risk_engine import UNSAFE_QUARANTINE_STATUSES, evaluate_batch_risk
 from app.services.security import (
-    clean_str,
     parse_iso_date,
     parse_strict_int,
     parse_uuid_value,
+    validate_channel_name,
+    validate_notes_text,
 )
 from app.services.warmer import schedule_workspace_warmup
 
@@ -184,7 +185,7 @@ def create_sale_record():
     else:
         record_date = date.today()
 
-    notes, err = clean_str(
+    notes, err = validate_notes_text(
         data.get("notes"),
         "notes",
         required=(record_type == "adjustment_writeoff"),
@@ -197,16 +198,18 @@ def create_sale_record():
             "message": (
                 "Please enter a short reason for this stock write-off."
                 if record_type == "adjustment_writeoff" and not str(data.get("notes") or "").strip()
-                else "Notes can be up to 500 characters without special control characters."
+                else err
             ),
         }), 400
 
-    channel, err = clean_str(data.get("department_or_channel"), "department_or_channel", required=False, max_len=80)
+    channel, err = validate_channel_name(
+        data.get("department_or_channel"), "department_or_channel", required=False, max_len=80
+    )
     if err:
         return jsonify({
             "status": "error",
             "code": "VALIDATION_ERROR",
-            "message": "Ward or sales channel name must be 80 characters or fewer.",
+            "message": err,
         }), 400
 
     deduction_mode = str(data.get("deduction_mode") or "").strip().lower()

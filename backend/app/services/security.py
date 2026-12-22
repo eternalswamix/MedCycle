@@ -25,6 +25,14 @@ PERSON_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z\s.'-]{1,19}$")
 BUSINESS_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9\s.'-]*[A-Za-z0-9.])?$")
 STORE_CODE_RE = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 LICENSE_NUMBER_RE = re.compile(r"^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$")
+STREET_ADDRESS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s,.'/-]*$")
+MEDICINE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s.'()+-]*$")
+GENERIC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s.'()+/,-]*$")
+STRENGTH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s./%+-]*$")
+CATEGORY_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s&./-]*$")
+BATCH_NUMBER_RE = re.compile(r"^[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*$")
+CHANNEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s./'-]*$")
+NOTES_TEXT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s.,'/:()-]*$")
 COUNTRY_DIAL_CODES = (
     "971", "974", "977", "966", "880",
     "91", "94", "92", "81", "65", "61", "60", "49", "44", "33",
@@ -423,6 +431,179 @@ def validate_license_number(
         return None, (
             f"{field_name} can only contain letters, numbers, hyphens (-), and slashes (/) "
             "(no spaces or special characters)"
+        )
+    return normalized, None
+
+
+def validate_street_address(
+    value: Any,
+    field_name: str = "address_line1",
+    *,
+    required: bool = True,
+    max_len: int = 70,
+) -> tuple[str | None, str | None]:
+    """Validate street addresses while blocking disallowed special characters."""
+    cleaned, err = clean_str(value, field_name, required=required, min_len=3 if required else 0, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if len(normalized) < 3:
+        return None, f"{field_name} must be at least 3 characters"
+    if len(normalized) > max_len:
+        return None, f"{field_name} must not exceed {max_len} characters"
+    if not STREET_ADDRESS_RE.match(normalized) or not re.search(r"[A-Za-z]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, commas, dots, hyphens, "
+            "apostrophes, or slashes (no special characters)"
+        )
+    if re.search(r"[.,/'-]{2,}", normalized):
+        return None, f"{field_name} cannot contain consecutive punctuation"
+    return normalized, None
+
+
+def validate_medicine_name(
+    value: Any,
+    field_name: str = "name",
+    *,
+    required: bool = True,
+    max_len: int = 150,
+) -> tuple[str | None, str | None]:
+    """Validate brand/display medicine names and block disallowed special characters."""
+    cleaned, err = clean_str(value, field_name, required=required, min_len=2 if required else 0, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if len(normalized) < 2:
+        return None, f"{field_name} must be at least 2 characters"
+    if not MEDICINE_NAME_RE.match(normalized) or not re.search(r"[A-Za-z]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, dots, hyphens, pluses, "
+            "apostrophes, or parentheses (no special characters)"
+        )
+    return normalized, None
+
+
+def validate_generic_name(
+    value: Any,
+    field_name: str = "generic_name",
+    *,
+    required: bool = True,
+    max_len: int = 150,
+) -> tuple[str | None, str | None]:
+    """Validate generic salt composition names and block disallowed special characters."""
+    cleaned, err = clean_str(value, field_name, required=required, min_len=2 if required else 0, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if len(normalized) < 2:
+        return None, f"{field_name} must be at least 2 characters"
+    if not GENERIC_NAME_RE.match(normalized) or not re.search(r"[A-Za-z]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, and standard salt separators "
+            "(+ / - , . parentheses; no special characters)"
+        )
+    return normalized, None
+
+
+def validate_strength(
+    value: Any,
+    field_name: str = "strength",
+    *,
+    required: bool = True,
+    max_len: int = 50,
+) -> tuple[str | None, str | None]:
+    """Validate dosage strength values (e.g. 650mg, 40mg/30mg, 0.5%) cleanly."""
+    cleaned, err = clean_str(value, field_name, required=required, min_len=1 if required else 0, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if not STRENGTH_RE.match(normalized) or not re.search(r"[A-Za-z0-9]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, dots, slashes, %, +, or - "
+            "(no special characters)"
+        )
+    return normalized, None
+
+
+def validate_category_name(
+    value: Any,
+    field_name: str = "category",
+    *,
+    required: bool = False,
+    max_len: int = 60,
+) -> tuple[str | None, str | None]:
+    """Validate therapeutic category names and block disallowed special characters."""
+    cleaned, err = clean_str(value, field_name, required=required, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if len(normalized) < 2:
+        return None, f"{field_name} must be at least 2 characters"
+    if not CATEGORY_NAME_RE.match(normalized) or not re.search(r"[A-Za-z]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, &, ., -, or / "
+            "(no special characters)"
+        )
+    return normalized, None
+
+
+def validate_batch_number(
+    value: Any,
+    field_name: str = "batch_number",
+    *,
+    required: bool = True,
+) -> tuple[str | None, str | None]:
+    """Validate batch numbers allowing only letters, numbers, hyphens, and slashes."""
+    cleaned, err = clean_str(value, field_name, required=required, min_len=1 if required else 0, max_len=80)
+    if err or not cleaned:
+        return None, err
+    normalized = cleaned.upper()
+    if not BATCH_NUMBER_RE.match(normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, hyphens (-), and slashes (/) "
+            "(no spaces or special characters)"
+        )
+    return normalized, None
+
+
+def validate_channel_name(
+    value: Any,
+    field_name: str = "department_or_channel",
+    *,
+    required: bool = False,
+    max_len: int = 80,
+) -> tuple[str | None, str | None]:
+    """Validate ward or sales channel labels and block special characters."""
+    cleaned, err = clean_str(value, field_name, required=required, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if len(normalized) < 2:
+        return None, f"{field_name} must be at least 2 characters"
+    if not CHANNEL_NAME_RE.match(normalized) or not re.search(r"[A-Za-z]", normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, hyphens, slashes, dots, "
+            "or apostrophes (no special characters)"
+        )
+    return normalized, None
+
+
+def validate_notes_text(
+    value: Any,
+    field_name: str = "notes",
+    *,
+    required: bool = False,
+    max_len: int = 500,
+) -> tuple[str | None, str | None]:
+    """Validate transaction notes while blocking disallowed special symbols."""
+    cleaned, err = clean_str(value, field_name, required=required, max_len=max_len)
+    if err or not cleaned:
+        return None, err
+    normalized = " ".join(cleaned.split())
+    if not NOTES_TEXT_RE.match(normalized):
+        return None, (
+            f"{field_name} can only contain letters, numbers, spaces, and basic punctuation "
+            "(. , - / : ' parentheses; no special characters)"
         )
     return normalized, None
 
