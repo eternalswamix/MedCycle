@@ -5,6 +5,7 @@ import { ALL_NAV_ITEMS } from '../../config/navigation.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
 import { usePreferences } from '../../hooks/usePreferences.js';
 import { prefetchRouteChunk } from '../../routes/prefetch.js';
+import { getCachedGet } from '../../services/api.js';
 
 export default function CommandPalette({
   isOpen,
@@ -14,7 +15,9 @@ export default function CommandPalette({
   onToggleSidebarSide,
 }) {
   const navigate = useNavigate();
-  const { can, stores, switchStore, store, isMultiStore } = useOrganization();
+  const { can, organization, stores, switchStore, store, isMultiStore } = useOrganization();
+  const orgId = organization?.id;
+  const storeId = store?.id;
   const { theme, toggleTheme } = usePreferences();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -80,7 +83,7 @@ export default function CommandPalette({
             id: `store:${s.id}`,
             group: 'Switch Store',
             label: s.name,
-            subtitle: s.id === store?.id ? 'Current branch' : s.city || 'Branch',
+            subtitle: s.id === storeId ? 'Current branch' : s.city || 'Branch',
             icon: 'store',
             onSelect: () => switchStore(s.id),
           }))
@@ -124,24 +127,64 @@ export default function CommandPalette({
       },
     ];
 
-    const all = [...pages, ...settingsSections, ...branchItems, ...layoutItems];
     const q = query.trim().toLowerCase();
+    const cachedMeds = q && can('inventory.view') && orgId
+      ? (getCachedGet('/medicines', orgId, storeId)?.data ?? [])
+          .filter(
+            (m) =>
+              (m.name || '').toLowerCase().includes(q) ||
+              (m.generic_name || '').toLowerCase().includes(q)
+          )
+          .slice(0, 5)
+          .map((m) => ({
+            id: `med:${m.id}`,
+            group: 'Medicines',
+            label: m.name,
+            subtitle: `${m.generic_name || ''} · ${m.total_active_stock ?? 0} ${m.unit_type || 'units'} active`,
+            icon: 'pill',
+            onSelect: () => navigate('/inventory'),
+            onHover: () => prefetchRouteChunk('/inventory'),
+          }))
+      : [];
+
+    const cachedBatches = q && can('batch.view') && orgId
+      ? (getCachedGet('/batches', orgId, storeId)?.data ?? [])
+          .filter(
+            (b) =>
+              (b.batch_number || '').toLowerCase().includes(q) ||
+              (b.medicine_name || '').toLowerCase().includes(q)
+          )
+          .slice(0, 5)
+          .map((b) => ({
+            id: `batch:${b.id}`,
+            group: 'Batches',
+            label: `${b.batch_number} · ${b.medicine_name}`,
+            subtitle: `${b.quantity_remaining ?? 0} left · exp ${b.expiry_date}`,
+            icon: 'batches',
+            onSelect: () => navigate('/batches'),
+            onHover: () => prefetchRouteChunk('/batches'),
+          }))
+      : [];
+
+    const all = [...pages, ...settingsSections, ...branchItems, ...layoutItems];
     if (!q) return all;
-    return all.filter(
+    const matchedStatic = all.filter(
       (entry) =>
         entry.label.toLowerCase().includes(q) ||
         entry.group.toLowerCase().includes(q) ||
         entry.subtitle.toLowerCase().includes(q)
     );
+    return [...cachedMeds, ...cachedBatches, ...matchedStatic];
   }, [
     can,
     isMultiStore,
     navigate,
     onToggleSidebar,
     onToggleSidebarSide,
+    orgId,
     query,
     sidebarSide,
-    store?.id,
+    storeId,
     stores,
     switchStore,
     theme,

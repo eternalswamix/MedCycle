@@ -4,6 +4,7 @@ const ROUTE_IMPORTERS = {
   '/batches': () => import('../pages/BatchesPage.jsx'),
   '/risk-alerts': () => import('../pages/RiskAlertsPage.jsx'),
   '/forecast': () => import('../pages/ForecastPage.jsx'),
+  '/reports': () => import('../pages/ReportsPage.jsx'),
   '/profile': () => import('../pages/ProfilePage.jsx'),
   '/settings': () => import('../pages/SettingsPage.jsx'),
 };
