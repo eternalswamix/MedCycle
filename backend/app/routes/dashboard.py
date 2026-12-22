@@ -26,6 +26,10 @@ def dashboard_cache_key(org_id: uuid.UUID, store_id: uuid.UUID | None) -> str:
 def fetch_dashboard_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | None) -> dict:
     """Build the dashboard summary payload in 1 PostgreSQL round-trip via AUTOCOMMIT read session."""
     counts = {category: 0 for category in RISK_CATEGORIES}
+    breakdown = {
+        category: {"count": 0, "units": 0.0, "value_inr": 0.0}
+        for category in RISK_CATEGORIES
+    }
     total_urgent_units = Decimal("0.00")
     total_value_at_risk = Decimal("0.00")
 
@@ -100,10 +104,16 @@ def fetch_dashboard_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | Non
 
             for grp in risk_groups:
                 level = grp.get("risk_level")
-                if level in counts:
-                    counts[level] = int(grp.get("cnt") or 0)
                 units_dec = Decimal(str(grp.get("units") or 0))
                 value_dec = Decimal(str(grp.get("val") or 0))
+                if level in counts:
+                    cnt_val = int(grp.get("cnt") or 0)
+                    counts[level] = cnt_val
+                    breakdown[level] = {
+                        "count": cnt_val,
+                        "units": float(round(units_dec, 2)),
+                        "value_inr": float(round(value_dec, 2)),
+                    }
                 total_value_at_risk += value_dec
                 if level in URGENT_RISK_LEVELS:
                     total_urgent_units += units_dec
@@ -159,10 +169,16 @@ def fetch_dashboard_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | Non
                 batch_count = int(counts_row[1] or 0) if counts_row else 0
 
             for _, _, level, count_val, units_val, value_val in grouped_rows:
-                if level in counts:
-                    counts[level] = int(count_val)
                 units_dec = Decimal(str(units_val or 0))
                 value_dec = Decimal(str(value_val or 0))
+                if level in counts:
+                    cnt_int = int(count_val)
+                    counts[level] = cnt_int
+                    breakdown[level] = {
+                        "count": cnt_int,
+                        "units": float(round(units_dec, 2)),
+                        "value_inr": float(round(value_dec, 2)),
+                    }
                 total_value_at_risk += value_dec
                 if level in URGENT_RISK_LEVELS:
                     total_urgent_units += units_dec
@@ -219,6 +235,7 @@ def fetch_dashboard_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | Non
             "batch_count": batch_count,
             "risk_summary": {
                 "counts": counts,
+                "breakdown": breakdown,
                 "total_alerts": sum(counts.values()),
                 "total_urgent_units_at_risk": float(round(total_urgent_units, 2)),
                 "total_estimated_value_at_risk_inr": float(round(total_value_at_risk, 2)),

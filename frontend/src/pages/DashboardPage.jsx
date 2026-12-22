@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import ExpiryRiskChart from '../components/dashboard/ExpiryRiskChart.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import Panel from '../components/ui/Panel.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
@@ -26,6 +27,7 @@ export default function DashboardPage() {
   const [alerts, setAlerts] = useState(() => initialCached?.top_alerts ?? []);
   const [batchCount, setBatchCount] = useState(() => initialCached?.batch_count ?? 0);
   const [medicineCount, setMedicineCount] = useState(() => initialCached?.medicine_count ?? 0);
+  const [riskChartMode, setRiskChartMode] = useState('donut');
   const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState('');
 
@@ -73,8 +75,8 @@ export default function DashboardPage() {
   }, [organization?.id, store?.id]);
 
   const counts = summary?.counts ?? {};
+  const breakdown = summary?.breakdown ?? null;
   const totalRiskCount = Object.values(counts).reduce((acc, v) => acc + (v || 0), 0);
-  const maxRiskCount = Math.max(1, ...Object.values(counts));
 
   return (
     <div className="mc-page-enter">
@@ -160,49 +162,51 @@ export default function DashboardPage() {
           description="Classification across active unresolved batch alerts."
           action={
             !loading && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
-                {totalRiskCount} active
-              </span>
+              <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Chart view"
+                  className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setRiskChartMode('donut')}
+                    aria-pressed={riskChartMode === 'donut'}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                      riskChartMode === 'donut'
+                        ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-slate-100'
+                        : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    Donut
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRiskChartMode('bar')}
+                    aria-pressed={riskChartMode === 'bar'}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                      riskChartMode === 'bar'
+                        ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-slate-100'
+                        : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    Bar
+                  </button>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {totalRiskCount} active
+                </span>
+              </div>
             )
           }
           className="lg:col-span-2"
         >
-          {loading ? (
-            <div className="space-y-4 py-1" aria-hidden="true">
-              {Array.from({ length: 5 }).map((_, idx) => (
-                <div key={idx} className="flex items-center gap-3">
-                  <SkeletonBlock className="h-3.5 w-24 shrink-0" />
-                  <SkeletonBlock className="h-2.5 flex-1 rounded-full" />
-                  <SkeletonBlock className="h-3.5 w-8 shrink-0" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <ul className="space-y-4">
-              {['EXPIRED', 'QUARANTINE', 'HIGH', 'MEDIUM', 'LOW'].map((level) => {
-                const count = counts[level] ?? 0;
-                const pct = totalRiskCount > 0 ? Math.round((count / totalRiskCount) * 100) : 0;
-                const config = getRiskConfig(level);
-                return (
-                  <li key={level} className="group flex items-center gap-3">
-                    <span className="w-28 shrink-0 text-xs font-medium text-slate-700">
-                      {config.label}
-                    </span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${config.dotClass}`}
-                        style={{ width: `${(count / maxRiskCount) * 100}%` }}
-                      />
-                    </div>
-                    <span className="w-14 text-right text-xs font-semibold tabular-nums text-slate-900">
-                      {count}{' '}
-                      <span className="font-normal text-slate-400">({pct}%)</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <ExpiryRiskChart
+            counts={counts}
+            breakdown={breakdown}
+            loading={loading}
+            chartMode={riskChartMode}
+          />
         </Panel>
 
         <Panel
