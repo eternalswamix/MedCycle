@@ -59,6 +59,7 @@ from app.services.security import (
     validate_pin_code_format,
     validate_place_name,
     validate_store_code,
+    validate_street_address,
 )
 
 orgs_bp = Blueprint("organizations", __name__)
@@ -181,7 +182,9 @@ def create_organization():
     if err or pin_err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": pin_err}), 400
 
-    address_line1, err = clean_str(data.get("address_line1") or data.get("address"), "address_line1", required=True, min_len=3, max_len=70)
+    address_line1, err = validate_street_address(
+        data.get("address_line1") or data.get("address"), "address_line1", required=True, max_len=70
+    )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -403,6 +406,12 @@ def update_organization(org_id):
                     return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": lic_err}), 400
                 org.license_number = val
                 continue
+            if str_field in ("address_line1", "address_line2"):
+                val, addr_err = validate_street_address(data.get(str_field), str_field, required=False, max_len=max_len)
+                if addr_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": addr_err}), 400
+                setattr(org, str_field, val)
+                continue
             val, err = clean_str(data.get(str_field), str_field, required=False, max_len=max_len)
             if err:
                 return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
@@ -565,11 +574,13 @@ def create_store():
             code, msg = email_conflict
             return jsonify({"status": "error", "code": code, "message": msg}), 409
 
-    address_line1, err = clean_str(data.get("address_line1") or data.get("address"), "address_line1", required=True, min_len=3, max_len=70)
+    address_line1, err = validate_street_address(
+        data.get("address_line1") or data.get("address"), "address_line1", required=True, max_len=70
+    )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    address_line2, err = clean_str(data.get("address_line2"), "address_line2", required=False, max_len=70)
+    address_line2, err = validate_street_address(data.get("address_line2"), "address_line2", required=False, max_len=70)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -724,6 +735,14 @@ def update_store(store_id):
                 if lic_err:
                     return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": lic_err}), 400
                 store.license_number = val
+                continue
+            if field in ("address_line1", "address_line2"):
+                val, addr_err = validate_street_address(
+                    data.get(field), field, required=(field == "address_line1"), max_len=max_len
+                )
+                if addr_err:
+                    return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": addr_err}), 400
+                setattr(store, field, val if val is not None else ("" if field == "address_line1" else None))
                 continue
             val, err = clean_str(data.get(field), field, required=False, max_len=max_len)
             if err:

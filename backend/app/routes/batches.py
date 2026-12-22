@@ -17,11 +17,12 @@ from app.services.org_context import get_authorized_context
 from app.services.rbac import has_permission, record_audit_log
 from app.services.risk_engine import UNSAFE_QUARANTINE_STATUSES, evaluate_batch_risk
 from app.services.security import (
-    clean_str,
     parse_decimal_value,
     parse_iso_date,
     parse_strict_int,
     parse_uuid_value,
+    validate_batch_number,
+    validate_business_name,
 )
 from app.services.warmer import schedule_workspace_warmup
 
@@ -317,12 +318,13 @@ def create_batch():
             "message": "Only pharmacists, admins, or owners can set quarantine statuses",
         }), 403
 
-    batch_number, err = clean_str(data["batch_number"], "batch_number", required=True, min_len=1, max_len=80)
+    batch_number, err = validate_batch_number(data["batch_number"], "batch_number", required=True)
     if err or not batch_number:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid batch_number"}), 400
-    batch_number = " ".join(batch_number.split())
 
-    supplier_name, err = clean_str(data.get("supplier_name"), "supplier_name", required=False, max_len=120)
+    supplier_name, err = validate_business_name(
+        data.get("supplier_name"), "supplier_name", required=False, min_len=2, max_len=120
+    )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 

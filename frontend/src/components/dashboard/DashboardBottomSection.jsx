@@ -76,7 +76,7 @@ export default function DashboardBottomSection({
       {/* 1. Top Medicines by Demand */}
       <section
         aria-labelledby="top-demand-heading"
-        className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 lg:col-span-5"
+        className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-gradient-to-br dark:from-[#0e172a] dark:to-[#0a111f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_30px_-10px_rgba(0,0,0,0.65)] lg:col-span-5"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
@@ -157,7 +157,7 @@ export default function DashboardBottomSection({
       {/* 2. Stock Trend (7D / 30D / 90D) */}
       <section
         aria-labelledby="stock-trend-heading"
-        className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 lg:col-span-4"
+        className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-gradient-to-br dark:from-[#0e172a] dark:to-[#0a111f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_30px_-10px_rgba(0,0,0,0.65)] lg:col-span-4"
       >
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-2.5">
@@ -260,8 +260,8 @@ export default function DashboardBottomSection({
                   stroke="#7c3aed"
                   strokeWidth={2.4}
                   fill="url(#mcTrendPurpleGrad)"
-                  dot={{ r: 2.5, fill: '#fff', stroke: '#7c3aed', strokeWidth: 2 }}
-                  activeDot={{ r: 4.5, fill: '#7c3aed' }}
+                  dot={{ r: 2.5, fill: isDark ? '#0d1526' : '#fff', stroke: '#8b5cf6', strokeWidth: 2 }}
+                  activeDot={{ r: 4.5, fill: '#8b5cf6' }}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -272,7 +272,7 @@ export default function DashboardBottomSection({
       {/* 3. Risk Reduction Insights */}
       <section
         aria-labelledby="risk-reduction-heading"
-        className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-gradient-to-br from-[#ecfdf5] via-[#f6fefb] to-white p-5 shadow-[0_6px_22px_-6px_rgba(16,185,129,0.14)] dark:border-slate-700 dark:bg-none dark:bg-slate-900 lg:col-span-3"
+        className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-gradient-to-br from-[#ecfdf5] via-[#f6fefb] to-white p-5 shadow-[0_6px_22px_-6px_rgba(16,185,129,0.14)] dark:border-emerald-500/20 dark:bg-gradient-to-br dark:from-[#0c1e1d] dark:via-[#0b1424] dark:to-[#09101f] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_30px_-10px_rgba(0,0,0,0.65)] lg:col-span-3"
       >
         <div>
           <div className="flex items-center gap-2.5">

@@ -1,14 +1,14 @@
 import Icon from './Icon.jsx';
 
 const HEADER_TONES = {
-  default: 'border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900',
-  danger: 'border-rose-100 bg-gradient-to-r from-[#fff1f2] via-[#fff7f7] to-white dark:border-slate-800 dark:bg-none dark:bg-slate-900',
-  warning: 'border-amber-100 bg-gradient-to-r from-[#fffbeb] via-[#fffdf4] to-white dark:border-slate-800 dark:bg-none dark:bg-slate-900',
-  success: 'border-emerald-100 bg-gradient-to-r from-[#ecfdf5] via-[#f6fefb] to-white dark:border-slate-800 dark:bg-none dark:bg-slate-900',
+  default: 'border-slate-100 bg-white dark:border-slate-800/80 dark:bg-[#0e172a]',
+  danger: 'border-rose-100 bg-gradient-to-r from-[#fff1f2] via-[#fff7f7] to-white dark:border-rose-500/20 dark:bg-gradient-to-r dark:from-[#1f121b] dark:via-[#121626] dark:to-[#0d1526]',
+  warning: 'border-amber-100 bg-gradient-to-r from-[#fffbeb] via-[#fffdf4] to-white dark:border-amber-500/20 dark:bg-gradient-to-r dark:from-[#1b1615] dark:via-[#111524] dark:to-[#0d1526]',
+  success: 'border-emerald-100 bg-gradient-to-r from-[#ecfdf5] via-[#f6fefb] to-white dark:border-emerald-500/20 dark:bg-gradient-to-r dark:from-[#0c1e1d] dark:via-[#0d1525] dark:to-[#0d1526]',
 };
 
 const ICON_TONES = {
-  default: 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300',
+  default: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
   danger: 'bg-red-500 text-white shadow-xs shadow-red-500/25',
   warning: 'bg-amber-500 text-white shadow-xs shadow-amber-500/25',
   success: 'bg-emerald-500 text-white shadow-xs shadow-emerald-500/25',
@@ -30,7 +30,7 @@ export default function Panel({
 
   return (
     <section
-      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-900 ${className}`}
+      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#0b1222] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_28px_-10px_rgba(0,0,0,0.65)] ${className}`}
     >
       {hasHeader && (
         <header className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 ${headerClass}`}>

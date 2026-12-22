@@ -46,6 +46,7 @@ from app.services.security import (
     validate_pin_code_format,
     validate_place_name,
     validate_store_code,
+    validate_street_address,
 )
 
 auth_bp = Blueprint("auth", __name__)
@@ -551,17 +552,16 @@ def register_workspace():
             "message": "Invalid store_type",
         }), 400
 
-    address_line1, err = clean_str(
+    address_line1, err = validate_street_address(
         store_payload.get("address_line1") or store_payload.get("address") or data.get("address"),
         "address",
         required=True,
-        min_len=3,
         max_len=70,
     )
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    address_line2, err = clean_str(
+    address_line2, err = validate_street_address(
         store_payload.get("address_line2") or data.get("address_line2"),
         "address_line2",
         required=False,

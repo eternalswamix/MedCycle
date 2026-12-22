@@ -16,10 +16,13 @@ from app.services.cache import invalidate_org_cache, read_cache
 from app.services.org_context import get_authorized_context
 from app.services.rbac import record_audit_log
 from app.services.security import (
-    clean_str,
     parse_decimal_value,
     parse_strict_int,
     parse_uuid_value,
+    validate_category_name,
+    validate_generic_name,
+    validate_medicine_name,
+    validate_strength,
 )
 from app.services.warmer import schedule_workspace_warmup
 
@@ -105,11 +108,11 @@ def create_medicine():
     if not isinstance(data, dict):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
-    name, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+    name, err = validate_medicine_name(data.get("name"), "name", required=True, max_len=150)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    generic_name, err = clean_str(data.get("generic_name"), "generic_name", required=True, min_len=2, max_len=150)
+    generic_name, err = validate_generic_name(data.get("generic_name"), "generic_name", required=True, max_len=150)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -117,7 +120,7 @@ def create_medicine():
     if dosage_form not in VALID_DOSAGE_FORMS:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid dosage_form"}), 400
 
-    strength, err = clean_str(data.get("strength"), "strength", required=True, min_len=1, max_len=50)
+    strength, err = validate_strength(data.get("strength"), "strength", required=True, max_len=50)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -125,7 +128,7 @@ def create_medicine():
     if unit_type not in VALID_UNIT_TYPES:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid unit_type"}), 400
 
-    category, err = clean_str(data.get("category"), "category", required=False, max_len=60)
+    category, err = validate_category_name(data.get("category"), "category", required=False, max_len=60)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -241,13 +244,13 @@ def update_medicine(medicine_id):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
     if "name" in data:
-        val, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+        val, err = validate_medicine_name(data.get("name"), "name", required=True, max_len=150)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.name = val
 
     if "generic_name" in data:
-        val, err = clean_str(data.get("generic_name"), "generic_name", required=True, min_len=2, max_len=150)
+        val, err = validate_generic_name(data.get("generic_name"), "generic_name", required=True, max_len=150)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.generic_name = val
@@ -259,7 +262,7 @@ def update_medicine(medicine_id):
         medicine.dosage_form = val
 
     if "strength" in data:
-        val, err = clean_str(data.get("strength"), "strength", required=True, min_len=1, max_len=50)
+        val, err = validate_strength(data.get("strength"), "strength", required=True, max_len=50)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.strength = val
@@ -271,7 +274,7 @@ def update_medicine(medicine_id):
         medicine.unit_type = val
 
     if "category" in data:
-        val, err = clean_str(data.get("category"), "category", required=False, max_len=60)
+        val, err = validate_category_name(data.get("category"), "category", required=False, max_len=60)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.category = val

@@ -16,6 +16,7 @@ import Panel from '../components/ui/Panel.jsx';
 import { SkeletonBlock, StatCardSkeleton } from '../components/ui/Skeleton.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
 import { useOrganization } from '../hooks/useOrganization.js';
+import { usePreferences } from '../hooks/usePreferences.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
 const HORIZON_OPTIONS = [
@@ -61,13 +62,13 @@ function ForecastTooltip({ active, payload, label, unitType }) {
     : '';
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
-      <p className="font-semibold text-slate-900">{formattedDate}</p>
+    <div className="rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-xl backdrop-blur-xs dark:border-slate-700 dark:bg-[#0d1629]/95">
+      <p className="font-semibold text-slate-900 dark:text-slate-100">{formattedDate}</p>
       <div className="mt-1 space-y-0.5">
         {payload.map((entry) => (
           <p key={entry.dataKey} className="flex items-center justify-between gap-4">
-            <span className="text-slate-500">{entry.name}:</span>
-            <span className="font-semibold tabular-nums text-slate-900">
+            <span className="text-slate-500 dark:text-slate-400">{entry.name}:</span>
+            <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
               {formatWithUnit(entry.value, unitType)}
             </span>
           </p>
@@ -79,6 +80,8 @@ function ForecastTooltip({ active, payload, label, unitType }) {
 
 export default function ForecastPage() {
   const { organization, store, terminology, can } = useOrganization();
+  const { theme } = usePreferences();
+  const isDark = theme === 'dark';
   const canGenerate = can('forecast.generate');
 
   const initialMeds = organization?.id
@@ -387,9 +390,9 @@ export default function ForecastPage() {
               <div className="h-80 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chartSeries} margin={{ top: 10, right: 16, left: 0, bottom: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="date" tickFormatter={formatShortDate} tick={{ fontSize: 12, fill: '#475569' }} minTickGap={24} />
-                    <YAxis tick={{ fontSize: 12, fill: '#475569' }} width={44} allowDecimals />
+                    <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1e2d48' : '#e2e8f0'} />
+                    <XAxis dataKey="date" tickFormatter={formatShortDate} tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#475569' }} minTickGap={24} />
+                    <YAxis tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#475569' }} width={44} allowDecimals />
                     <Tooltip content={<ForecastTooltip unitType={unitType} />} />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
                     <Line type="monotone" dataKey="actual_demand" name="Historical demand" stroke="#2563eb" strokeWidth={2.3} dot={{ r: 2.5 }} connectNulls={false} />

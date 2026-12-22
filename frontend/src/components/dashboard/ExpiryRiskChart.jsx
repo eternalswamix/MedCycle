@@ -313,18 +313,18 @@ export default function ExpiryRiskChart({
             <AreaChart data={windowedSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="mcTotalStockGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#2563eb" stopOpacity={0.18} />
-                  <stop offset="100%" stopColor="#2563eb" stopOpacity={0.01} />
+                  <stop offset="0%" stopColor="#3b82f6" stopOpacity={isDark ? 0.28 : 0.18} />
+                  <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.01} />
                 </linearGradient>
                 <linearGradient id="mcHealthyStockGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity={0.22} />
+                  <stop offset="0%" stopColor="#10b981" stopOpacity={isDark ? 0.30 : 0.22} />
                   <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
-                stroke={isDark ? '#334155' : '#e2e8f0'}
+                stroke={isDark ? '#1e2d48' : '#e2e8f0'}
               />
               <XAxis
                 dataKey="label"

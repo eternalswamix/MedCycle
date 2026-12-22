@@ -114,7 +114,7 @@ export default function Sidebar({
       <aside
         id="app-sidebar"
         aria-label="Main navigation"
-        className={`fixed inset-y-0 z-40 flex w-60 flex-col bg-gradient-to-b from-[#07162a] via-[#0b1f3a] to-[#0e2747] text-white transition-[transform,visibility] duration-200 ${positionClasses} ${mobileTranslate} ${desktopTranslate}`}
+        className={`fixed inset-y-0 z-40 flex w-60 flex-col bg-gradient-to-b from-[#07162a] via-[#0b1f3a] to-[#0e2747] text-white transition-[transform,visibility] duration-200 dark:from-[#060d1b] dark:via-[#081326] dark:to-[#0a1730] dark:border-slate-800/80 ${positionClasses} ${mobileTranslate} ${desktopTranslate}`}
       >
         <div className="flex h-16 items-center border-b border-white/10 px-4">
           <Logo showTagline />

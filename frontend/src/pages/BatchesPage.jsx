@@ -6,9 +6,12 @@ import {
   SearchableSelect,
   SelectInput,
   TextInput,
+  sanitizeBatchNumberInput,
+  validateBatchNumber,
   validateExpiryAfterManufacture,
   validateNumberField,
   validateRequired,
+  validateSupplierName,
 } from '../components/forms/index.js';
 import Icon from '../components/ui/Icon.jsx';
 import NoticeBanner from '../components/ui/NoticeBanner.jsx';
@@ -184,7 +187,8 @@ export default function BatchesPage() {
       : '';
     const nextErr = {
       medicine_id: validateRequired(form.medicine_id, 'Medicine'),
-      batch_number: duplicateMsg || validateRequired(form.batch_number, 'Batch number'),
+      batch_number: duplicateMsg || validateBatchNumber(form.batch_number, 'Batch number'),
+      supplier_name: validateSupplierName(form.supplier_name, 'Supplier name'),
       quantity_received: validateNumberField(form.quantity_received, 'Quantity received', {
         integer: true,
         min: 1,
@@ -562,7 +566,7 @@ export default function BatchesPage() {
                   value={form.batch_number}
                   onChange={(e) => {
                     setFormErrors((p) => ({ ...p, batch_number: '' }));
-                    setForm((p) => ({ ...p, batch_number: e.target.value }));
+                    setForm((p) => ({ ...p, batch_number: sanitizeBatchNumberInput(e.target.value) }));
                   }}
                   placeholder="PCM-2026-B"
                   maxLength={80}
@@ -594,10 +598,14 @@ export default function BatchesPage() {
                 name="supplier_name"
                 label="Supplier (optional)"
                 value={form.supplier_name}
-                onChange={(e) => setForm((p) => ({ ...p, supplier_name: e.target.value }))}
+                onChange={(e) => {
+                  setFormErrors((p) => ({ ...p, supplier_name: '' }));
+                  setForm((p) => ({ ...p, supplier_name: e.target.value }));
+                }}
                 placeholder="ABC Pharma Distributors"
                 maxLength={120}
                 disabled={submitting}
+                error={formErrors.supplier_name}
               />
               <NumberInput
                 name="quantity_received"
