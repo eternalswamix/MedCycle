@@ -429,9 +429,21 @@ def create_invitation():
     if not can_assign_role(ctx.effective_role, role):
         return jsonify({"status": "error", "code": "FORBIDDEN", "message": "You cannot invite a user with that role"}), 403
 
-    all_stores_access = bool(data.get("all_stores_access", False))
+    all_stores_access = (
+        True
+        if ctx.organization.registration_mode == "single_pharmacy"
+        else bool(data.get("all_stores_access", False))
+    )
     store_uuid = None
-    if not all_stores_access:
+    if ctx.organization.registration_mode == "single_pharmacy":
+        single_store = (
+            db.session.query(Store)
+            .filter(Store.organization_id == ctx.organization.id, Store.is_active.is_(True))
+            .order_by(Store.is_primary.desc(), Store.created_at.asc())
+            .first()
+        )
+        store_uuid = single_store.id if single_store else (ctx.store.id if ctx.store else None)
+    elif not all_stores_access:
         raw_store = data.get("store_id") or (str(ctx.store.id) if ctx.store else None)
         if raw_store:
             store_uuid, err = parse_uuid_value(raw_store, "store_id")

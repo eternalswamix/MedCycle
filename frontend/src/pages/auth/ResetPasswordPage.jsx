@@ -50,7 +50,7 @@ export default function ResetPasswordPage() {
   return (
     <AuthShell
       title="Set a new password"
-      subtitle="Choose a strong password for your MediCycle AI account."
+      subtitle="Choose a strong password for your Pill Safe account."
       footer={
         <Link to="/login" className="font-semibold text-brand-teal hover:underline">
           Back to sign in

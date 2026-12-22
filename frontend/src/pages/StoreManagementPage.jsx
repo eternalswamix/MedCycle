@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  CityInput,
+  PhoneInput,
   SelectInput,
+  StateInput,
   TextInput,
+  sanitizeLicenseNumberInput,
+  sanitizePinCodeInput,
+  sanitizeStoreCodeInput,
+  validateAddress,
+  validateCity,
   validateEmail,
   validateGstin,
+  validateLicenseNumber,
   validatePhone,
   validatePinCode,
-  validateRequired,
+  validateState,
+  validateStoreCode,
+  validateStoreName,
 } from '../components/forms/index.js';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
@@ -36,8 +47,15 @@ const EMPTY_STORE = {
   license_number: '',
 };
 
-export default function StoreManagementPage() {
-  const { organization, store: activeStore, can, refreshWorkspace, switchStore } = useOrganization();
+export default function StoreManagementPage({ embedded = false }) {
+  const {
+    organization,
+    store: activeStore,
+    isMultiStore,
+    can,
+    refreshWorkspace,
+    switchStore,
+  } = useOrganization();
   const canManage = can('store.manage');
 
   const orgId = organization?.id;
@@ -126,14 +144,16 @@ export default function StoreManagementPage() {
     if (saving) return;
 
     const nextErr = {
-      name: validateRequired(form.name, 'Store name'),
-      address_line1: validateRequired(form.address_line1, 'Address'),
-      city: validateRequired(form.city, 'City'),
-      state: validateRequired(form.state, 'State'),
-      pin_code: validatePinCode(form.pin_code),
+      name: validateStoreName(form.name, 'Store name'),
+      store_code: validateStoreCode(form.store_code, 'Store code'),
+      address_line1: validateAddress(form.address_line1, 'Street address'),
+      city: validateCity(form.city, { state: form.state }),
+      state: validateState(form.state),
+      pin_code: validatePinCode(form.pin_code, { state: form.state }),
       phone: validatePhone(form.phone, { required: false }),
-      email: validateEmail(form.email, { required: false }),
+      email: editingStore ? '' : validateEmail(form.email, { required: false }),
       gstin: validateGstin(form.gstin),
+      license_number: validateLicenseNumber(form.license_number, 'License number'),
     };
     setErrors(nextErr);
     setServerError('');
@@ -142,18 +162,20 @@ export default function StoreManagementPage() {
     setSaving(true);
     try {
       const payload = {
-        ...form,
         name: form.name.trim(),
-        store_code: form.store_code.trim() || null,
+        store_code: form.store_code.trim().toUpperCase() || null,
+        store_type: form.store_type,
         phone: form.phone.trim() || null,
-        email: form.email.trim() || null,
         address_line1: form.address_line1.trim(),
         city: form.city.trim(),
         state: form.state.trim(),
         pin_code: form.pin_code.trim(),
         gstin: form.gstin.trim().toUpperCase() || null,
-        license_number: form.license_number.trim() || null,
+        license_number: form.license_number.trim().toUpperCase() || null,
       };
+      if (!editingStore) {
+        payload.email = form.email.trim().toLowerCase() || null;
+      }
 
       if (editingStore) {
         await apiRequest(`/stores/${editingStore.id}`, {
@@ -200,24 +222,47 @@ export default function StoreManagementPage() {
     }
   }
 
+  const visibleStores = isMultiStore ? stores : stores.slice(0, 1);
+  const showAddBranchButton =
+    canManage && (isMultiStore || (!loading && !error && stores.length === 0));
+  const storeActionButton = showAddBranchButton ? (
+    <button
+      type="button"
+      onClick={openAddModal}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
+    >
+      <Icon name="plus" className="h-4 w-4" />
+      {isMultiStore ? 'Add Branch Store' : 'Add Store'}
+    </button>
+  ) : null;
+
   return (
     <>
-      <PageHeader
-        title="Store Management"
-        description={`Manage pharmacies, branches, and warehouses for ${organization?.name}.`}
-        actions={
-          canManage && (
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:opacity-90"
-            >
-              <Icon name="plus" className="h-4 w-4" />
-              Add Store
-            </button>
-          )
-        }
-      />
+      {embedded ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              {isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+              {isMultiStore
+                ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
+                : `Manage address, contact details, and regulatory numbers for ${activeStore?.name || organization?.name}.`}
+            </p>
+          </div>
+          {storeActionButton}
+        </div>
+      ) : (
+        <PageHeader
+          title={isMultiStore ? 'Store & Branch Management' : 'Single Pharmacy Store'}
+          description={
+            isMultiStore
+              ? `Manage branches, pharmacies, and warehouses across ${organization?.name}.`
+              : `Manage address, contact details, and regulatory numbers for ${activeStore?.name || organization?.name}.`
+          }
+          actions={storeActionButton}
+        />
+      )}
 
       {banner && (
         <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
@@ -243,8 +288,8 @@ export default function StoreManagementPage() {
           ))}
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {stores.map((item) => {
+        <div className={`grid gap-4 ${isMultiStore ? 'md:grid-cols-2' : 'max-w-2xl'}`}>
+          {visibleStores.map((item) => {
             const isCurrent = activeStore?.id === item.id;
             return (
               <Panel key={item.id}>
@@ -252,7 +297,7 @@ export default function StoreManagementPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-slate-900">{item.name}</h3>
-                      {item.is_primary && (
+                      {isMultiStore && item.is_primary && (
                         <span className="rounded bg-teal-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-brand-teal">
                           Primary
                         </span>
@@ -267,7 +312,7 @@ export default function StoreManagementPage() {
                       {item.store_type.replaceAll('_', ' ')} {item.store_code ? `· ${item.store_code}` : ''}
                     </p>
                   </div>
-                  {item.is_active && !isCurrent && (
+                  {isMultiStore && item.is_active && !isCurrent && (
                     <button
                       type="button"
                       onClick={() => switchStore(item.id)}
@@ -285,6 +330,7 @@ export default function StoreManagementPage() {
 
                 <div className="mt-4 space-y-1 text-xs text-slate-600">
                   <p>{[item.address_line1, item.city, item.state, item.pin_code].filter(Boolean).join(', ') || 'No address recorded'}</p>
+                  {item.email && <p>Email: {item.email}</p>}
                   {item.phone && <p>Phone: {item.phone}</p>}
                   {item.license_number && <p>License: {item.license_number}</p>}
                 </div>
@@ -298,13 +344,15 @@ export default function StoreManagementPage() {
                     >
                       Edit Details
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(item)}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      {item.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
+                    {isMultiStore && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(item)}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        {item.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                    )}
                   </div>
                 )}
               </Panel>
@@ -330,16 +378,62 @@ export default function StoreManagementPage() {
               </div>
             )}
             <form onSubmit={handleSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
-              <TextInput name="name" label="Store / branch name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} required disabled={saving} error={errors.name} />
+              <TextInput name="name" label="Store / branch name" value={form.name} onChange={(e) => { setForm((p) => ({ ...p, name: e.target.value })); setErrors((p) => ({ ...p, name: '' })); }} maxLength={50} required disabled={saving} error={errors.name} />
               <SelectInput name="store_type" label="Store type" value={form.store_type} onChange={(e) => setForm((p) => ({ ...p, store_type: e.target.value }))} options={STORE_TYPES} disabled={saving} />
-              <TextInput name="store_code" label="Store code (optional)" value={form.store_code} onChange={(e) => setForm((p) => ({ ...p, store_code: e.target.value }))} placeholder="BLR-02" maxLength={40} disabled={saving} />
-              <TextInput name="phone" label="Phone" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} disabled={saving} error={errors.phone} />
-              <TextInput name="address_line1" label="Street address" value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} required disabled={saving} error={errors.address_line1} className="sm:col-span-2" />
-              <TextInput name="city" label="City" value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} required disabled={saving} error={errors.city} />
-              <TextInput name="state" label="State" value={form.state} onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))} required disabled={saving} error={errors.state} />
-              <TextInput name="pin_code" label="PIN code" value={form.pin_code} onChange={(e) => setForm((p) => ({ ...p, pin_code: e.target.value }))} required disabled={saving} error={errors.pin_code} />
+              <TextInput name="store_code" label="Store code (optional)" value={form.store_code} onChange={(e) => { setForm((p) => ({ ...p, store_code: sanitizeStoreCodeInput(e.target.value) })); setErrors((p) => ({ ...p, store_code: '' })); }} placeholder="BLR-02" maxLength={40} disabled={saving} error={errors.store_code} />
+              <PhoneInput name="phone" label="Phone" value={form.phone} onChange={(nextPhone) => { setForm((p) => ({ ...p, phone: nextPhone })); setErrors((p) => ({ ...p, phone: '' })); }} disabled={saving} error={errors.phone} />
+              <TextInput name="email" type="email" label="Unique store / shop email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="branch@pharmacy.com" maxLength={150} readOnly={Boolean(editingStore)} disabled={saving || Boolean(editingStore)} hint={editingStore ? 'Email cannot be changed after creation.' : ''} error={errors.email} className="sm:col-span-2" />
+              <TextInput name="address_line1" label="Street address" value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} maxLength={70} required disabled={saving} error={errors.address_line1} className="sm:col-span-2" />
+              <CityInput
+                name="city"
+                label="City"
+                value={form.city}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, city: e.target.value }));
+                  setErrors((p) => ({ ...p, city: '' }));
+                }}
+                onCitySelect={(match) => {
+                  setForm((p) => ({ ...p, city: match.city, state: match.state }));
+                  setErrors((p) => ({ ...p, city: '', state: '' }));
+                }}
+                required
+                disabled={saving}
+                error={errors.city}
+              />
+              <StateInput
+                name="state"
+                label="State"
+                value={form.state}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, state: e.target.value }));
+                  setErrors((p) => ({ ...p, state: '' }));
+                }}
+                onStateSelect={(selectedState) => {
+                  setForm((p) => ({ ...p, state: selectedState }));
+                  setErrors((p) => ({ ...p, state: '' }));
+                }}
+                required
+                disabled={saving}
+                error={errors.state}
+              />
+              <TextInput
+                name="pin_code"
+                label="PIN code"
+                value={form.pin_code}
+                onChange={(e) => {
+                  const cleanPin = sanitizePinCodeInput(e.target.value);
+                  setForm((p) => ({ ...p, pin_code: cleanPin }));
+                  setErrors((p) => ({ ...p, pin_code: '' }));
+                }}
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="6-digit PIN"
+                required
+                disabled={saving}
+                error={errors.pin_code}
+              />
               <TextInput name="gstin" label="GSTIN (optional)" value={form.gstin} onChange={(e) => setForm((p) => ({ ...p, gstin: e.target.value }))} maxLength={15} disabled={saving} error={errors.gstin} />
-              <TextInput name="license_number" label="License number (optional)" value={form.license_number} onChange={(e) => setForm((p) => ({ ...p, license_number: e.target.value }))} maxLength={80} disabled={saving} className="sm:col-span-2" />
+              <TextInput name="license_number" label="License number (optional)" value={form.license_number} onChange={(e) => { setForm((p) => ({ ...p, license_number: sanitizeLicenseNumberInput(e.target.value) })); setErrors((p) => ({ ...p, license_number: '' })); }} placeholder="DL-KA-2026-104" maxLength={80} disabled={saving} error={errors.license_number} className="sm:col-span-2" />
               <div className="flex justify-end gap-2.5 pt-2 sm:col-span-2">
                 <button type="button" onClick={() => setModalOpen(false)} disabled={saving} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">Cancel</button>
                 <button type="submit" disabled={saving} className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">

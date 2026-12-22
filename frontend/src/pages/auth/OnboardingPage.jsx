@@ -2,22 +2,42 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AuthShell from '../../components/auth/AuthShell.jsx';
 import {
+  CityInput,
+  PhoneInput,
+  SelectInput,
+  StateInput,
   TextInput,
+  sanitizePinCodeInput,
+  validateAddress,
+  validateCity,
   validateGstin,
+  validateOrganizationName,
+  validatePersonName,
   validatePhone,
   validatePinCode,
-  validateRequired,
+  validateState,
+  validateStoreName,
 } from '../../components/forms/index.js';
 import { useAuth } from '../../hooks/useAuth.js';
 import { apiRequest } from '../../services/api.js';
+
+const ORG_TYPES = [
+  { value: 'pharmacy_chain', label: 'Pharmacy Chain' },
+  { value: 'hospital', label: 'Hospital / Medical Center' },
+  { value: 'clinic', label: 'Clinic Network' },
+  { value: 'pharmacy', label: 'Independent Pharmacy' },
+];
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
   const { profile, pendingInvitations, completeOnboarding, refreshWorkspace, signOut } = useAuth();
 
+  const [mode, setMode] = useState('single_pharmacy');
   const [form, setForm] = useState({
     owner_name: profile?.full_name || '',
     phone: profile?.phone || '',
+    organization_name: '',
+    org_type: 'pharmacy_chain',
     store_name: '',
     address_line1: '',
     city: '',
@@ -52,29 +72,42 @@ export default function OnboardingPage() {
     if (submitting) return;
 
     const next = {
-      owner_name: validateRequired(form.owner_name, 'Your full name'),
+      owner_name: validatePersonName(form.owner_name, 'Full name'),
       phone: validatePhone(form.phone),
-      store_name: validateRequired(form.store_name, 'Pharmacy name'),
-      address_line1: validateRequired(form.address_line1, 'Address'),
-      city: validateRequired(form.city, 'City'),
-      state: validateRequired(form.state, 'State'),
-      pin_code: validatePinCode(form.pin_code),
+      store_name: validateStoreName(
+        form.store_name,
+        mode === 'single_pharmacy' ? 'Pharmacy name' : 'First branch name'
+      ),
+      address_line1: validateAddress(form.address_line1, 'Street address'),
+      city: validateCity(form.city, { state: form.state }),
+      state: validateState(form.state),
+      pin_code: validatePinCode(form.pin_code, { state: form.state }),
       gstin: validateGstin(form.gstin),
     };
+    if (mode === 'multi_store') {
+      next.organization_name = validateOrganizationName(form.organization_name, 'Organization name');
+    }
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
 
     setSubmitting(true);
     setServerError('');
     try {
+      const accountEmail = (profile?.email || '').trim().toLowerCase() || null;
+
       await completeOnboarding({
-        registration_mode: 'single_pharmacy',
+        registration_mode: mode,
         owner_name: form.owner_name.trim(),
         phone: form.phone.trim(),
-        organization_name: form.store_name.trim(),
-        org_type: 'pharmacy',
+        contact_email: accountEmail,
+        organization_name:
+          mode === 'single_pharmacy'
+            ? form.store_name.trim()
+            : form.organization_name.trim(),
+        org_type: mode === 'single_pharmacy' ? 'pharmacy' : form.org_type,
         store: {
           store_name: form.store_name.trim(),
+          store_email: mode === 'single_pharmacy' ? accountEmail : null,
           address_line1: form.address_line1.trim(),
           city: form.city.trim(),
           state: form.state.trim(),
@@ -144,30 +177,96 @@ export default function OnboardingPage() {
       )}
 
       <form onSubmit={handleCreateOrg} noValidate className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Workspace type">
+          {[
+            {
+              id: 'single_pharmacy',
+              title: 'Single Pharmacy',
+              desc: 'Standalone shop with a unique shop email.',
+            },
+            {
+              id: 'multi_store',
+              title: 'Multi-Store Organization',
+              desc: 'Central org with multiple branches.',
+            },
+          ].map((option) => {
+            const selected = mode === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  setMode(option.id);
+                  setErrors({});
+                }}
+                className={`rounded-xl border p-3.5 text-left transition ${
+                  selected
+                    ? 'border-brand-teal bg-teal-50/50 ring-2 ring-brand-teal/20'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <p className="text-sm font-semibold text-slate-900">{option.title}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{option.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput
             name="owner_name"
             label="Full name"
             value={form.owner_name}
-            onChange={(e) => setForm((p) => ({ ...p, owner_name: e.target.value }))}
+            onChange={(e) => {
+              setForm((p) => ({ ...p, owner_name: e.target.value }));
+              setErrors((p) => ({ ...p, owner_name: '' }));
+            }}
+            maxLength={20}
             required
             disabled={submitting}
             error={errors.owner_name}
           />
-          <TextInput
+          <PhoneInput
             name="phone"
             label="Phone number"
             value={form.phone}
-            onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+            onChange={(nextPhone) => {
+              setForm((p) => ({ ...p, phone: nextPhone }));
+              setErrors((p) => ({ ...p, phone: '' }));
+            }}
             required
             disabled={submitting}
             error={errors.phone}
           />
+          {mode === 'multi_store' && (
+            <>
+              <TextInput
+                name="organization_name"
+                label="Organization name"
+                value={form.organization_name}
+                onChange={(e) => setForm((p) => ({ ...p, organization_name: e.target.value }))}
+                required
+                disabled={submitting}
+                error={errors.organization_name}
+              />
+              <SelectInput
+                name="org_type"
+                label="Organization type"
+                value={form.org_type}
+                onChange={(e) => setForm((p) => ({ ...p, org_type: e.target.value }))}
+                options={ORG_TYPES}
+                disabled={submitting}
+              />
+            </>
+          )}
           <TextInput
             name="store_name"
-            label="Pharmacy / Store name"
+            label={mode === 'single_pharmacy' ? 'Pharmacy / Store name' : 'First branch name'}
             value={form.store_name}
             onChange={(e) => setForm((p) => ({ ...p, store_name: e.target.value }))}
+            maxLength={50}
             required
             disabled={submitting}
             error={errors.store_name}
@@ -175,28 +274,43 @@ export default function OnboardingPage() {
           />
           <TextInput
             name="address_line1"
-            label="Address"
+            label="Street address"
             value={form.address_line1}
             onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))}
+            maxLength={70}
             required
             disabled={submitting}
             error={errors.address_line1}
             className="sm:col-span-2"
           />
-          <TextInput
+          <CityInput
             name="city"
             label="City"
             value={form.city}
-            onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
+            onChange={(e) => {
+              setForm((p) => ({ ...p, city: e.target.value }));
+              setErrors((p) => ({ ...p, city: '' }));
+            }}
+            onCitySelect={(match) => {
+              setForm((p) => ({ ...p, city: match.city, state: match.state }));
+              setErrors((p) => ({ ...p, city: '', state: '' }));
+            }}
             required
             disabled={submitting}
             error={errors.city}
           />
-          <TextInput
+          <StateInput
             name="state"
             label="State"
             value={form.state}
-            onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))}
+            onChange={(e) => {
+              setForm((p) => ({ ...p, state: e.target.value }));
+              setErrors((p) => ({ ...p, state: '' }));
+            }}
+            onStateSelect={(selectedState) => {
+              setForm((p) => ({ ...p, state: selectedState }));
+              setErrors((p) => ({ ...p, state: '' }));
+            }}
             required
             disabled={submitting}
             error={errors.state}
@@ -205,7 +319,14 @@ export default function OnboardingPage() {
             name="pin_code"
             label="PIN code"
             value={form.pin_code}
-            onChange={(e) => setForm((p) => ({ ...p, pin_code: e.target.value }))}
+            onChange={(e) => {
+              const cleanPin = sanitizePinCodeInput(e.target.value);
+              setForm((p) => ({ ...p, pin_code: cleanPin }));
+              setErrors((p) => ({ ...p, pin_code: '' }));
+            }}
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="6-digit PIN"
             required
             disabled={submitting}
             error={errors.pin_code}

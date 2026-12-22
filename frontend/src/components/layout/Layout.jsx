@@ -4,9 +4,9 @@ import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
+import { usePreferences } from '../../hooks/usePreferences.js';
 
 const SIDEBAR_OPEN_KEY = 'medicycle.sidebar.open';
-const SIDEBAR_SIDE_KEY = 'medicycle.sidebar.side';
 
 function readBoolPref(key, fallback) {
   try {
@@ -19,20 +19,11 @@ function readBoolPref(key, fallback) {
   }
 }
 
-function readSidePref() {
-  try {
-    const val = window.localStorage.getItem(SIDEBAR_SIDE_KEY);
-    return val === 'right' ? 'right' : 'left';
-  } catch {
-    return 'left';
-  }
-}
-
 export default function Layout() {
   const { authError } = useAuth();
+  const { sidebarSide, toggleSidebarSide } = usePreferences();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDesktopOpen, setIsDesktopOpen] = useState(() => readBoolPref(SIDEBAR_OPEN_KEY, true));
-  const [sidebarSide, setSidebarSideState] = useState(() => readSidePref());
   const [isCommandOpen, setIsCommandOpen] = useState(false);
 
   const toggleSidebar = useCallback(() => {
@@ -52,41 +43,6 @@ export default function Layout() {
   }, []);
 
   const closeMobileSidebar = useCallback(() => setIsMobileOpen(false), []);
-
-  const closeSidebar = useCallback(() => {
-    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-      setIsDesktopOpen(false);
-      try {
-        window.localStorage.setItem(SIDEBAR_OPEN_KEY, 'false');
-      } catch {
-        // Ignore storage errors
-      }
-    } else {
-      setIsMobileOpen(false);
-    }
-  }, []);
-
-  const setSidebarSide = useCallback((nextSide) => {
-    const normalized = nextSide === 'right' ? 'right' : 'left';
-    setSidebarSideState(normalized);
-    try {
-      window.localStorage.setItem(SIDEBAR_SIDE_KEY, normalized);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  const toggleSidebarSide = useCallback(() => {
-    setSidebarSideState((prev) => {
-      const next = prev === 'right' ? 'left' : 'right';
-      try {
-        window.localStorage.setItem(SIDEBAR_SIDE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  }, []);
 
   const openCommand = useCallback(() => setIsCommandOpen(true), []);
   const closeCommand = useCallback(() => setIsCommandOpen(false), []);
@@ -126,7 +82,7 @@ export default function Layout() {
       : 'lg:pl-60';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_right,_rgba(191,219,254,0.45),_transparent_55%),radial-gradient(ellipse_at_top_left,_rgba(204,251,241,0.35),_transparent_45%),linear-gradient(to_bottom,_#f3f7fd,_#f8fafc)] text-slate-800 dark:bg-[#050a14] dark:bg-[radial-gradient(ellipse_at_top_right,_rgba(37,99,235,0.16),_transparent_55%),radial-gradient(ellipse_at_top_left,_rgba(20,184,166,0.11),_transparent_45%)] dark:text-slate-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-brand-navy focus:shadow-md"
@@ -139,8 +95,6 @@ export default function Layout() {
         isDesktopOpen={isDesktopOpen}
         side={sidebarSide}
         onCloseMobile={closeMobileSidebar}
-        onClose={closeSidebar}
-        onChangeSide={setSidebarSide}
       />
 
       <div className={`transition-[padding] duration-200 ${contentOffsetClass}`}>
@@ -154,7 +108,7 @@ export default function Layout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="mc-page-enter mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
+          className="mc-page-enter mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8"
         >
           {authError && (
             <div

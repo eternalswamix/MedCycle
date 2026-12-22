@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import {
+  PhoneInput,
   SelectInput,
   TextInput,
   validatePassword,
+  validatePersonName,
   validatePhone,
-  validateRequired,
 } from '../components/forms/index.js';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
@@ -13,7 +14,15 @@ import { useAuth } from '../hooks/useAuth.js';
 import { useOrganization } from '../hooks/useOrganization.js';
 import { apiRequest } from '../services/api.js';
 
-function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStoreId, onSaved, onError }) {
+function ProfileDetailsForm({
+  profile,
+  organizations,
+  isMultiStore,
+  defaultOrgId,
+  defaultStoreId,
+  onSaved,
+  onError,
+}) {
   const [form, setForm] = useState({
     full_name: profile?.full_name || '',
     phone: profile?.phone || '',
@@ -33,7 +42,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
     if (saving) return;
 
     const nextErr = {
-      full_name: validateRequired(form.full_name, 'Full name'),
+      full_name: validatePersonName(form.full_name, 'Full name'),
       phone: validatePhone(form.phone, { required: false }),
     };
     setErrors(nextErr);
@@ -71,20 +80,27 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
         name="full_name"
         label="Full name"
         value={form.full_name}
-        onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))}
+        onChange={(e) => {
+          setForm((p) => ({ ...p, full_name: e.target.value }));
+          setErrors((p) => ({ ...p, full_name: '' }));
+        }}
+        maxLength={20}
         required
         disabled={saving}
         error={errors.full_name}
       />
-      <TextInput
+      <PhoneInput
         name="phone"
         label="Phone number"
         value={form.phone}
-        onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+        onChange={(nextPhone) => {
+          setForm((p) => ({ ...p, phone: nextPhone }));
+          setErrors((p) => ({ ...p, phone: '' }));
+        }}
         disabled={saving}
         error={errors.phone}
       />
-      {organizations.length > 0 && (
+      {(isMultiStore || organizations.length > 1) && organizations.length > 0 && (
         <SelectInput
           name="default_organization_id"
           label="Default organization"
@@ -101,7 +117,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
           disabled={saving}
         />
       )}
-      {availableDefaultStores.length > 0 && (
+      {(isMultiStore || availableDefaultStores.length > 1) && availableDefaultStores.length > 0 && (
         <SelectInput
           name="default_store_id"
           label="Default store"
@@ -126,7 +142,7 @@ function ProfileDetailsForm({ profile, organizations, defaultOrgId, defaultStore
 
 export default function ProfilePage() {
   const { profile, authUser, organizations, authError, refreshWorkspace, updatePassword, signOut } = useAuth();
-  const { organization, store, role } = useOrganization();
+  const { organization, store, isMultiStore, role } = useOrganization();
 
   const resolvedProfile = profile || (authUser ? {
     id: authUser.id,
@@ -174,8 +190,9 @@ export default function ProfilePage() {
   }
 
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="user"
         title="User Profile"
         description="Manage your personal account details, workspace defaults, and password."
       />
@@ -197,11 +214,12 @@ export default function ProfilePage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Account Details">
+        <Panel icon="user" title="Account Details">
           <ProfileDetailsForm
             key={`${resolvedProfile?.id || 'profile'}:${resolvedProfile?.email || ''}:${resolvedProfile?.full_name || ''}:${resolvedProfile?.phone || ''}:${resolvedProfile?.default_organization_id || ''}:${resolvedProfile?.default_store_id || ''}`}
             profile={resolvedProfile}
             organizations={organizations}
+            isMultiStore={isMultiStore}
             defaultOrgId={organization?.id}
             defaultStoreId={store?.id}
             onSaved={async () => {
@@ -218,6 +236,8 @@ export default function ProfilePage() {
 
         <div className="space-y-6">
           <Panel
+            icon="shield"
+            tone="success"
             title="Active Session & Access"
             action={
               <button
@@ -231,14 +251,23 @@ export default function ProfilePage() {
             }
           >
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Current organization</dt>
-                <dd className="font-medium text-slate-900">{organization?.name || 'None'}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Current store</dt>
-                <dd className="font-medium text-slate-900">{store?.name || 'None'}</dd>
-              </div>
+              {(isMultiStore || organizations.length > 1) ? (
+                <>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Current organization</dt>
+                    <dd className="font-medium text-slate-900">{organization?.name || 'None'}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500">Current store</dt>
+                    <dd className="font-medium text-slate-900">{store?.name || 'None'}</dd>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Active store</dt>
+                  <dd className="font-medium text-slate-900">{store?.name || organization?.name || 'None'}</dd>
+                </div>
+              )}
               <div className="flex justify-between">
                 <dt className="text-slate-500">Effective role</dt>
                 <dd className="font-medium capitalize text-slate-900">{role ? role.replaceAll('_', ' ') : '—'}</dd>
@@ -246,7 +275,7 @@ export default function ProfilePage() {
             </dl>
           </Panel>
 
-          <Panel title="Change Password">
+          <Panel icon="settings" title="Change Password">
             <form onSubmit={handlePasswordChange} noValidate className="space-y-4">
               {passError && (
                 <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -289,6 +318,6 @@ export default function ProfilePage() {
           </Panel>
         </div>
       </div>
-    </>
+    </div>
   );
 }

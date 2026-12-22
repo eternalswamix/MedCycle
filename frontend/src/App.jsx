@@ -7,13 +7,13 @@ import {
 } from './components/auth/RouteGuards.jsx';
 import Layout from './components/layout/Layout.jsx';
 import { PageSkeleton } from './components/ui/Skeleton.jsx';
+import LoginPage from './pages/auth/LoginPage.jsx';
+import RegisterPage from './pages/auth/RegisterPage.jsx';
 import { ROUTE_IMPORTERS } from './routes/prefetch.js';
 
 const AcceptInvitePage = lazy(() => import('./pages/auth/AcceptInvitePage.jsx'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage.jsx'));
-const LoginPage = lazy(() => import('./pages/auth/LoginPage.jsx'));
 const OnboardingPage = lazy(() => import('./pages/auth/OnboardingPage.jsx'));
-const RegisterPage = lazy(() => import('./pages/auth/RegisterPage.jsx'));
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage.jsx'));
 
 const DashboardPage = lazy(ROUTE_IMPORTERS['/dashboard']);
@@ -21,10 +21,9 @@ const InventoryPage = lazy(ROUTE_IMPORTERS['/inventory']);
 const BatchesPage = lazy(ROUTE_IMPORTERS['/batches']);
 const RiskAlertsPage = lazy(ROUTE_IMPORTERS['/risk-alerts']);
 const ForecastPage = lazy(ROUTE_IMPORTERS['/forecast']);
-const OrganizationSettingsPage = lazy(ROUTE_IMPORTERS['/settings/organization']);
-const StoreManagementPage = lazy(ROUTE_IMPORTERS['/settings/stores']);
-const TeamManagementPage = lazy(ROUTE_IMPORTERS['/settings/team']);
+const ReportsPage = lazy(ROUTE_IMPORTERS['/reports']);
 const ProfilePage = lazy(ROUTE_IMPORTERS['/profile']);
+const SettingsPage = lazy(ROUTE_IMPORTERS['/settings']);
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 
 function AuthFallback() {
@@ -39,22 +38,8 @@ export default function App() {
   return (
     <Routes>
       <Route element={<PublicOnlyRoute />}>
-        <Route
-          path="/login"
-          element={
-            <Suspense fallback={<AuthFallback />}>
-              <LoginPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            <Suspense fallback={<AuthFallback />}>
-              <RegisterPage />
-            </Suspense>
-          }
-        />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
         <Route
           path="/forgot-password"
           element={
@@ -143,40 +128,40 @@ export default function App() {
             }
           />
           <Route
-            path="settings/organization"
+            path="reports"
             element={
-              <PermissionRoute permission="org.view">
+              <PermissionRoute permission="inventory.view">
                 <Suspense fallback={<PageSkeleton />}>
-                  <OrganizationSettingsPage />
+                  <ReportsPage />
                 </Suspense>
               </PermissionRoute>
             }
+          />
+          <Route
+            path="settings/organization"
+            element={<Navigate to="/settings?tab=organization" replace />}
           />
           <Route
             path="settings/stores"
-            element={
-              <PermissionRoute permission="store.view">
-                <Suspense fallback={<PageSkeleton />}>
-                  <StoreManagementPage />
-                </Suspense>
-              </PermissionRoute>
-            }
+            element={<Navigate to="/settings?tab=stores" replace />}
           />
           <Route
             path="settings/team"
-            element={
-              <PermissionRoute permission="team.view">
-                <Suspense fallback={<PageSkeleton />}>
-                  <TeamManagementPage />
-                </Suspense>
-              </PermissionRoute>
-            }
+            element={<Navigate to="/settings?tab=team" replace />}
           />
           <Route
             path="profile"
             element={
               <Suspense fallback={<PageSkeleton />}>
                 <ProfilePage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="settings"
+            element={
+              <Suspense fallback={<PageSkeleton />}>
+                <SettingsPage />
               </Suspense>
             }
           />

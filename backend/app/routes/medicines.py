@@ -8,7 +8,7 @@ import uuid
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db, read_session
 from app.models import InventoryBatch, Medicine
@@ -16,10 +16,13 @@ from app.services.cache import invalidate_org_cache, read_cache
 from app.services.org_context import get_authorized_context
 from app.services.rbac import record_audit_log
 from app.services.security import (
-    clean_str,
     parse_decimal_value,
     parse_strict_int,
     parse_uuid_value,
+    validate_category_name,
+    validate_generic_name,
+    validate_medicine_name,
+    validate_strength,
 )
 from app.services.warmer import schedule_workspace_warmup
 
@@ -59,6 +62,38 @@ def _serialize_medicine(
     }
 
 
+def _normalize_strength(value: str | None) -> str:
+    return "".join(str(value or "").split()).lower()
+
+
+def _find_duplicate_medicine(
+    *,
+    org_id: uuid.UUID,
+    store_id: uuid.UUID | None,
+    name: str,
+    dosage_form: str,
+    strength: str,
+    exclude_id: uuid.UUID | None = None,
+):
+    query = db.session.query(Medicine).filter(
+        Medicine.organization_id == org_id,
+        func.lower(func.trim(Medicine.name)) == name.strip().lower(),
+        func.lower(func.trim(Medicine.dosage_form)) == dosage_form.strip().lower(),
+    )
+    if store_id is not None:
+        query = query.filter(Medicine.store_id == store_id)
+    else:
+        query = query.filter(Medicine.store_id.is_(None))
+    if exclude_id is not None:
+        query = query.filter(Medicine.id != exclude_id)
+
+    norm_strength = _normalize_strength(strength)
+    for candidate in query.all():
+        if _normalize_strength(candidate.strength) == norm_strength:
+            return candidate
+    return None
+
+
 @medicines_bp.route("/medicines", methods=["POST"])
 def create_medicine():
     ctx, err_resp = get_authorized_context(
@@ -73,11 +108,11 @@ def create_medicine():
     if not isinstance(data, dict):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
-    name, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+    name, err = validate_medicine_name(data.get("name"), "name", required=True, max_len=150)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
-    generic_name, err = clean_str(data.get("generic_name"), "generic_name", required=True, min_len=2, max_len=150)
+    generic_name, err = validate_generic_name(data.get("generic_name"), "generic_name", required=True, max_len=150)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -85,7 +120,7 @@ def create_medicine():
     if dosage_form not in VALID_DOSAGE_FORMS:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid dosage_form"}), 400
 
-    strength, err = clean_str(data.get("strength"), "strength", required=True, min_len=1, max_len=50)
+    strength, err = validate_strength(data.get("strength"), "strength", required=True, max_len=50)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -93,7 +128,7 @@ def create_medicine():
     if unit_type not in VALID_UNIT_TYPES:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid unit_type"}), 400
 
-    category, err = clean_str(data.get("category"), "category", required=False, max_len=60)
+    category, err = validate_category_name(data.get("category"), "category", required=False, max_len=60)
     if err:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
 
@@ -115,6 +150,19 @@ def create_medicine():
     )
     if err or lead_time_days is None:
         return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid reorder_lead_time_days"}), 400
+
+    if _find_duplicate_medicine(
+        org_id=org_id,
+        store_id=store_id,
+        name=name,
+        dosage_form=dosage_form,
+        strength=strength,
+    ) is not None:
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"'{name}' ({dosage_form}, {strength}) already exists in this store catalog.",
+        }), 409
 
     try:
         medicine = Medicine(
@@ -152,12 +200,20 @@ def create_medicine():
             "data": _serialize_medicine(medicine),
         }), 201
 
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"'{name}' ({dosage_form}, {strength}) already exists in this store catalog.",
+        }), 409
+
     except SQLAlchemyError:
         db.session.rollback()
         return jsonify({
             "status": "error",
             "code": "DATABASE_ERROR",
-            "message": "Failed to create medicine",
+            "message": "Could not save this medicine right now. Please try again in a moment.",
         }), 500
 
 
@@ -188,13 +244,13 @@ def update_medicine(medicine_id):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400
 
     if "name" in data:
-        val, err = clean_str(data.get("name"), "name", required=True, min_len=2, max_len=150)
+        val, err = validate_medicine_name(data.get("name"), "name", required=True, max_len=150)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.name = val
 
     if "generic_name" in data:
-        val, err = clean_str(data.get("generic_name"), "generic_name", required=True, min_len=2, max_len=150)
+        val, err = validate_generic_name(data.get("generic_name"), "generic_name", required=True, max_len=150)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.generic_name = val
@@ -206,7 +262,7 @@ def update_medicine(medicine_id):
         medicine.dosage_form = val
 
     if "strength" in data:
-        val, err = clean_str(data.get("strength"), "strength", required=True, min_len=1, max_len=50)
+        val, err = validate_strength(data.get("strength"), "strength", required=True, max_len=50)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.strength = val
@@ -218,7 +274,7 @@ def update_medicine(medicine_id):
         medicine.unit_type = val
 
     if "category" in data:
-        val, err = clean_str(data.get("category"), "category", required=False, max_len=60)
+        val, err = validate_category_name(data.get("category"), "category", required=False, max_len=60)
         if err:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err}), 400
         medicine.category = val
@@ -241,6 +297,20 @@ def update_medicine(medicine_id):
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid reorder_lead_time_days"}), 400
         medicine.reorder_lead_time_days = val
 
+    if _find_duplicate_medicine(
+        org_id=org_id,
+        store_id=medicine.store_id,
+        name=medicine.name,
+        dosage_form=medicine.dosage_form,
+        strength=medicine.strength,
+        exclude_id=medicine.id,
+    ) is not None:
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"Another medicine entry for '{medicine.name}' ({medicine.dosage_form}, {medicine.strength}) already exists in this store.",
+        }), 409
+
     medicine.updated_at = datetime.now(timezone.utc)
     try:
         record_audit_log(
@@ -255,9 +325,20 @@ def update_medicine(medicine_id):
         db.session.commit()
         invalidate_org_cache(org_id)
         schedule_workspace_warmup(current_app._get_current_object(), org_id, store_id, force=True)
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "code": "CONFLICT",
+            "message": f"Another medicine entry for '{medicine.name}' ({medicine.dosage_form}, {medicine.strength}) already exists in this store.",
+        }), 409
     except SQLAlchemyError:
         db.session.rollback()
-        return jsonify({"status": "error", "code": "DATABASE_ERROR", "message": "Failed to update medicine"}), 500
+        return jsonify({
+            "status": "error",
+            "code": "DATABASE_ERROR",
+            "message": "Could not update this medicine right now. Please try again in a moment.",
+        }), 500
 
     return jsonify({"status": "success", "data": _serialize_medicine(medicine)}), 200
 

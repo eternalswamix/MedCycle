@@ -4,13 +4,16 @@ export const CORE_NAV_ITEMS = [
   { to: '/batches', label: 'Batches', icon: 'batches', permission: 'batch.view' },
   { to: '/risk-alerts', label: 'Risk Alerts', icon: 'warning', permission: 'risk.view' },
   { to: '/forecast', label: 'Forecasts', icon: 'forecast', permission: 'forecast.view' },
+  { to: '/reports', label: 'Reports', icon: 'reports', permission: 'inventory.view' },
 ];
 
-export const ADMIN_NAV_ITEMS = [
-  { to: '/settings/organization', label: 'Organization', icon: 'building', permission: 'org.view' },
-  { to: '/settings/stores', label: 'Stores', icon: 'store', permission: 'store.view' },
-  { to: '/settings/team', label: 'Team & Roles', icon: 'users', permission: 'team.view' },
-  { to: '/profile', label: 'Profile', icon: 'user', permission: null },
-];
+export const ADMIN_NAV_ITEMS = [];
 
-export const ALL_NAV_ITEMS = [...CORE_NAV_ITEMS, ...ADMIN_NAV_ITEMS];
+export const PROFILE_NAV_ITEM = { to: '/profile', label: 'Profile', icon: 'user', permission: null };
+export const SETTINGS_NAV_ITEM = { to: '/settings', label: 'Settings', icon: 'settings', permission: null };
+
+export const ALL_NAV_ITEMS = [
+  ...CORE_NAV_ITEMS,
+  PROFILE_NAV_ITEM,
+  SETTINGS_NAV_ITEM,
+];

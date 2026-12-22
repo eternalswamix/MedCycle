@@ -19,7 +19,7 @@ export default class ErrorBoundary extends Component {
         <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-sm">
             <h1 className="text-lg font-semibold text-slate-900">
-              Unable to load MediCycle AI
+              Unable to load Pill Safe
             </h1>
             <p className="mt-2 text-sm text-red-700">{this.state.message}</p>
             <button

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthContext } from './AuthContext.js';
 import { isSupabaseConfigured, supabase, supabaseConfigError } from '../lib/supabase.js';
-import { apiRequest, clearApiCache, setUnauthorizedHandler } from '../services/api.js';
+import { apiRequest, clearApiCache, setUnauthorizedHandler, warmBackend } from '../services/api.js';
 
 function readCachedWorkspace(userId) {
   if (!userId) return null;
@@ -35,13 +35,22 @@ export default function AuthProvider({ children }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const activeSessionRef = useRef(null);
   const workspaceRef = useRef(null);
+  const workspaceLoadRef = useRef(null);
 
   const loadWorkspace = useCallback(async (activeSession, signal, { silent = false } = {}) => {
-    if (!activeSession?.access_token) {
+    const userId = activeSession?.user?.id || null;
+    if (!activeSession?.access_token || !userId) {
       workspaceRef.current = null;
       setWorkspace(null);
       setWorkspaceLoading(false);
       return null;
+    }
+
+    if (
+      workspaceLoadRef.current?.userId === userId &&
+      !workspaceLoadRef.current.signal?.aborted
+    ) {
+      return workspaceLoadRef.current.promise;
     }
 
     if (!silent && workspaceRef.current === null) {
@@ -49,58 +58,70 @@ export default function AuthProvider({ children }) {
     }
     setAuthError('');
 
-    try {
-      let meResponse = await apiRequest('/auth/me', {
-        accessToken: activeSession.access_token,
-        signal,
-      });
+    const run = (async () => {
+      try {
+        const meResponse = await apiRequest('/auth/me', {
+          accessToken: activeSession.access_token,
+          signal,
+        });
 
-      let data = meResponse.data;
+        let data = meResponse.data;
 
-      // Auto-complete deferred workspace onboarding after email confirmation
-      const pendingOnboarding = activeSession.user?.user_metadata?.pending_onboarding;
-      if (data?.needs_onboarding && pendingOnboarding) {
-        try {
-          const regRes = await apiRequest('/onboarding/register', {
-            method: 'POST',
-            accessToken: activeSession.access_token,
-            body: JSON.stringify(pendingOnboarding),
-            signal,
-          });
-          data = regRes.data;
-          if (supabase) {
-            await supabase.auth.updateUser({ data: { pending_onboarding: null } });
-          }
-        } catch (onboardErr) {
-          if (onboardErr?.name !== 'AbortError') {
-            setAuthError(onboardErr.message);
+        // Auto-complete deferred workspace onboarding after email confirmation
+        const pendingOnboarding = activeSession.user?.user_metadata?.pending_onboarding;
+        if (data?.needs_onboarding && pendingOnboarding) {
+          try {
+            const regRes = await apiRequest('/onboarding/register', {
+              method: 'POST',
+              accessToken: activeSession.access_token,
+              body: JSON.stringify(pendingOnboarding),
+              retryOnColdStart: true,
+              signal,
+            });
+            data = regRes.data;
+            if (supabase) {
+              void supabase.auth
+                .updateUser({ data: { pending_onboarding: null } })
+                .catch(() => null);
+            }
+          } catch (onboardErr) {
+            if (onboardErr?.name !== 'AbortError') {
+              setAuthError(onboardErr.message);
+            }
           }
         }
-      }
 
-      if (!signal?.aborted) {
-        workspaceRef.current = data;
-        setWorkspace(data);
-        writeCachedWorkspace(activeSession.user?.id, data);
+        if (!signal?.aborted) {
+          workspaceRef.current = data;
+          setWorkspace(data);
+          writeCachedWorkspace(userId, data);
+        }
+        return data;
+      } catch (err) {
+        if (err?.name === 'AbortError') return null;
+        if (!signal?.aborted) {
+          setAuthError(err.message || 'Failed to load account workspace.');
+        }
+        return null;
+      } finally {
+        if (workspaceLoadRef.current?.promise === run) {
+          workspaceLoadRef.current = null;
+        }
+        if (!signal?.aborted) {
+          setWorkspaceLoading(false);
+        }
       }
-      return data;
-    } catch (err) {
-      if (err?.name === 'AbortError') return null;
-      if (!signal?.aborted) {
-        setAuthError(err.message || 'Failed to load account workspace.');
-      }
-      return null;
-    } finally {
-      if (!signal?.aborted) {
-        setWorkspaceLoading(false);
-      }
-    }
+    })();
+
+    workspaceLoadRef.current = { userId, signal, promise: run };
+    return run;
   }, []);
 
   const signOut = useCallback(async () => {
     setAuthError('');
     const prevUserId = activeSessionRef.current?.user?.id;
     workspaceRef.current = null;
+    workspaceLoadRef.current = null;
     writeCachedWorkspace(prevUserId, null);
     clearApiCache();
     setWorkspace(null);
@@ -122,6 +143,10 @@ export default function AuthProvider({ children }) {
       setAuthError('Your session has expired. Please sign in again.');
     });
     return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    warmBackend();
   }, []);
 
   useEffect(() => {
@@ -150,9 +175,11 @@ export default function AuthProvider({ children }) {
             workspaceRef.current = cached;
             setWorkspace(cached);
             setLoading(false);
-            loadWorkspace(initialSession, controller.signal, { silent: true });
+            void loadWorkspace(initialSession, controller.signal, { silent: true });
           } else {
-            await loadWorkspace(initialSession, controller.signal);
+            const pendingLoad = loadWorkspace(initialSession, controller.signal);
+            setLoading(false);
+            await pendingLoad;
           }
         }
       } catch (err) {
@@ -169,7 +196,7 @@ export default function AuthProvider({ children }) {
     initAuth();
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      async (event, nextSession) => {
+      (event, nextSession) => {
         if (!mounted) return;
         if (event === 'PASSWORD_RECOVERY') {
           setIsPasswordRecovery(true);
@@ -181,6 +208,7 @@ export default function AuthProvider({ children }) {
 
         if (!nextSession) {
           workspaceRef.current = null;
+          workspaceLoadRef.current = null;
           setWorkspace(null);
           setWorkspaceLoading(false);
           return;
@@ -189,7 +217,7 @@ export default function AuthProvider({ children }) {
         const userChanged = prevUserId !== nextUserId;
         const needsInitialWorkspace = workspaceRef.current === null;
         if (userChanged || needsInitialWorkspace) {
-          await loadWorkspace(nextSession);
+          void loadWorkspace(nextSession, controller.signal);
         }
       }
     );
@@ -197,6 +225,9 @@ export default function AuthProvider({ children }) {
     return () => {
       mounted = false;
       controller.abort();
+      if (workspaceLoadRef.current?.signal === controller.signal) {
+        workspaceLoadRef.current = null;
+      }
       authListener?.subscription?.unsubscribe();
     };
   }, [loadWorkspace]);
@@ -243,6 +274,16 @@ export default function AuthProvider({ children }) {
       throw new Error(error.message);
     }
 
+    if (
+      !data.session &&
+      Array.isArray(data.user?.identities) &&
+      data.user.identities.length === 0
+    ) {
+      throw new Error(
+        'An account with this email already exists. Please sign in or reset your password.'
+      );
+    }
+
     if (data.session) {
       activeSessionRef.current = data.session;
       setSession(data.session);
@@ -250,6 +291,7 @@ export default function AuthProvider({ children }) {
         method: 'POST',
         accessToken: data.session.access_token,
         body: JSON.stringify(onboardingPayload),
+        retryOnColdStart: true,
       });
       await supabase.auth.updateUser({ data: { pending_onboarding: null } });
       workspaceRef.current = regRes.data;
@@ -268,6 +310,7 @@ export default function AuthProvider({ children }) {
       method: 'POST',
       accessToken: session.access_token,
       body: JSON.stringify(onboardingPayload),
+      retryOnColdStart: true,
     });
     if (supabase) {
       await supabase.auth.updateUser({ data: { pending_onboarding: null } });

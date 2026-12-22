@@ -1,64 +1,51 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  DateInput,
-  NumberInput,
-  SearchableSelect,
-  SelectInput,
-  TextInput,
-  validateNumberField,
-  validateRequired,
-} from '../components/forms/index.js';
+import MedicineModal from '../components/inventory/MedicineModal.jsx';
+import StockMovementModal from '../components/inventory/StockMovementModal.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
 import Panel from '../components/ui/Panel.jsx';
+import StatCard from '../components/ui/StatCard.jsx';
 import { TableSkeleton } from '../components/ui/Skeleton.jsx';
 import { useOrganization } from '../hooks/useOrganization.js';
+import { usePagination } from '../hooks/usePagination.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
-const DOSAGE_FORMS = ['tablet', 'capsule', 'syrup', 'injection', 'cream', 'ointment', 'drops', 'inhaler', 'powder', 'other'];
-const UNIT_TYPES = ['tablet', 'capsule', 'bottle', 'vial', 'strip', 'piece', 'pack', 'tube', 'sachet', 'ampoule'];
-const STORAGE_OPTIONS = [
-  { value: 'room_temp', label: 'Room temperature' },
-  { value: 'refrigerated', label: 'Refrigerated (2–8 °C)' },
-  { value: 'frozen', label: 'Frozen' },
-];
-
-const INITIAL_MED_FORM = {
-  name: '',
-  generic_name: '',
-  dosage_form: 'tablet',
-  strength: '',
-  category: '',
-  unit_type: 'tablet',
-  storage_condition: 'room_temp',
-  unit_cost: '0',
-  reorder_lead_time_days: '7',
-};
-
-const INITIAL_SALE_FORM = {
-  medicine_id: '',
-  batch_id: '',
-  record_type: 'pharmacy_sale',
-  quantity: '',
-  record_date: new Date().toISOString().slice(0, 10),
-  department_or_channel: '',
-  notes: '',
+const RECORD_TYPE_META = {
+  pharmacy_sale: {
+    label: 'Pharmacy Sale',
+    badgeClass: 'bg-teal-50 text-brand-teal dark:bg-teal-950/60 dark:text-teal-300',
+  },
+  hospital_ward_usage: {
+    label: 'Ward Usage',
+    badgeClass: 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+  },
+  adjustment_writeoff: {
+    label: 'Write-off',
+    badgeClass: 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+  },
 };
 
 export default function InventoryPage() {
   const { organization, store, can } = useOrganization();
   const canManageInventory = can('inventory.manage');
   const canRecordSales = can('sales.record');
+  const canViewSales = can('sales.view');
+  const canUpdateBatches = can('batch.update');
 
   const orgId = organization?.id;
   const storeId = store?.id;
   const initialMeds = orgId ? getCachedGet('/medicines', orgId, storeId)?.data : null;
   const initialBatches = orgId ? getCachedGet('/batches', orgId, storeId)?.data : null;
+  const initialSales = orgId && canViewSales ? getCachedGet('/sales', orgId, storeId)?.data : null;
 
   const [medicines, setMedicines] = useState(() => initialMeds ?? []);
   const [batches, setBatches] = useState(() => initialBatches ?? []);
+  const [salesRecords, setSalesRecords] = useState(() => initialSales ?? []);
+  const [activeView, setActiveView] = useState('catalog');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
+  const [movementTypeFilter, setMovementTypeFilter] = useState('all');
   const [loading, setLoading] = useState(() => !(initialMeds && initialBatches));
   const [error, setError] = useState('');
   const [banner, setBanner] = useState('');
@@ -66,15 +53,13 @@ export default function InventoryPage() {
   // Medicine modal state (create or edit)
   const [medModalOpen, setMedModalOpen] = useState(false);
   const [editingMedicine, setEditingMedicine] = useState(null);
-  const [medForm, setMedForm] = useState(INITIAL_MED_FORM);
-  const [medErrors, setMedErrors] = useState({});
   const [medServerError, setMedServerError] = useState('');
   const [medSaving, setMedSaving] = useState(false);
 
-  // Record sale/usage modal state
+  // Stock movement modal state
   const [saleModalOpen, setSaleModalOpen] = useState(false);
-  const [saleForm, setSaleForm] = useState(INITIAL_SALE_FORM);
-  const [saleErrors, setSaleErrors] = useState({});
+  const [saleTargetMedicineId, setSaleTargetMedicineId] = useState('');
+  const [saleTargetMode, setSaleTargetMode] = useState('pharmacy_sale');
   const [saleServerError, setSaleServerError] = useState('');
   const [saleSaving, setSaleSaving] = useState(false);
 
@@ -91,9 +76,11 @@ export default function InventoryPage() {
     async function fetchAll() {
       const cachedMeds = getCachedGet('/medicines', orgId, storeId)?.data;
       const cachedBatches = getCachedGet('/batches', orgId, storeId)?.data;
+      const cachedSales = canViewSales ? getCachedGet('/sales', orgId, storeId)?.data : null;
       if (cachedMeds && cachedBatches) {
         setMedicines(cachedMeds);
         setBatches(cachedBatches);
+        if (cachedSales) setSalesRecords(cachedSales);
         setLoading(false);
       } else {
         setLoading(true);
@@ -101,12 +88,14 @@ export default function InventoryPage() {
       setError('');
       try {
         const reqOpts = { organizationId: orgId, storeId, signal: controller.signal };
-        const [medRes, batchRes] = await Promise.all([
+        const [medRes, batchRes, salesRes] = await Promise.all([
           apiRequest('/medicines', reqOpts),
           apiRequest('/batches', reqOpts),
+          canViewSales ? apiRequest('/sales', reqOpts) : Promise.resolve(null),
         ]);
         setMedicines(medRes.data ?? []);
         setBatches(batchRes.data ?? []);
+        if (salesRes) setSalesRecords(salesRes.data ?? []);
       } catch (err) {
         if (err?.name !== 'AbortError') setError(err.message);
       } finally {
@@ -116,7 +105,7 @@ export default function InventoryPage() {
 
     fetchAll();
     return () => controller.abort();
-  }, [orgId, storeId, refreshTick]);
+  }, [orgId, storeId, canViewSales, refreshTick]);
 
   const categories = useMemo(
     () => [...new Set(medicines.map((m) => m.category).filter(Boolean))].sort(),
@@ -137,61 +126,22 @@ export default function InventoryPage() {
 
   function openCreateMedicine() {
     setEditingMedicine(null);
-    setMedForm(INITIAL_MED_FORM);
-    setMedErrors({});
     setMedServerError('');
     setMedModalOpen(true);
   }
 
   function openEditMedicine(med) {
     setEditingMedicine(med);
-    setMedForm({
-      name: med.name || '',
-      generic_name: med.generic_name || '',
-      dosage_form: med.dosage_form || 'tablet',
-      strength: med.strength || '',
-      category: med.category || '',
-      unit_type: med.unit_type || 'tablet',
-      storage_condition: med.storage_condition || 'room_temp',
-      unit_cost: String(med.unit_cost ?? 0),
-      reorder_lead_time_days: String(med.reorder_lead_time_days ?? 7),
-    });
-    setMedErrors({});
     setMedServerError('');
     setMedModalOpen(true);
   }
 
-  async function handleSaveMedicine(event) {
-    event.preventDefault();
+  async function handleSaveMedicine(payload) {
     if (medSaving) return;
 
-    const nextErr = {
-      name: validateRequired(medForm.name, 'Medicine name'),
-      generic_name: validateRequired(medForm.generic_name, 'Generic name'),
-      strength: validateRequired(medForm.strength, 'Strength'),
-      unit_cost: validateNumberField(medForm.unit_cost, 'Unit cost', { min: 0 }),
-      reorder_lead_time_days: validateNumberField(
-        medForm.reorder_lead_time_days,
-        'Reorder lead time',
-        { integer: true, min: 1, max: 365 }
-      ),
-    };
-    setMedErrors(nextErr);
     setMedServerError('');
-    if (Object.values(nextErr).some(Boolean)) return;
-
     setMedSaving(true);
     try {
-      const payload = {
-        ...medForm,
-        name: medForm.name.trim(),
-        generic_name: medForm.generic_name.trim(),
-        strength: medForm.strength.trim(),
-        category: medForm.category.trim() || null,
-        unit_cost: Number(medForm.unit_cost),
-        reorder_lead_time_days: Number(medForm.reorder_lead_time_days),
-      };
-
       if (editingMedicine) {
         await apiRequest(`/medicines/${editingMedicine.id}`, {
           method: 'PUT',
@@ -219,70 +169,55 @@ export default function InventoryPage() {
     }
   }
 
-  const medicineOptions = useMemo(
-    () =>
-      medicines.map((m) => ({
-        value: m.id,
-        label: m.name,
-        sublabel: `${m.generic_name || ''} · ${m.strength || ''} (${m.total_active_stock ?? 0} in stock)`,
-      })),
-    [medicines]
-  );
+  const visibleSales = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return salesRecords.filter((rec) => {
+      const matchesType = movementTypeFilter === 'all' || rec.record_type === movementTypeFilter;
+      const matchesQuery =
+        !q ||
+        (rec.medicine_name || '').toLowerCase().includes(q) ||
+        (rec.batch_number || '').toLowerCase().includes(q) ||
+        (rec.department_or_channel || '').toLowerCase().includes(q) ||
+        (rec.notes || '').toLowerCase().includes(q);
+      return matchesType && matchesQuery;
+    });
+  }, [salesRecords, movementTypeFilter, query]);
 
-  const batchOptionsForSale = useMemo(() => {
-    if (!saleForm.medicine_id) return [];
-    return batches
-      .filter(
-        (b) =>
-          b.medicine_id === saleForm.medicine_id &&
-          b.quantity_remaining > 0 &&
-          (saleForm.record_type === 'adjustment_writeoff' || b.status === 'active')
-      )
-      .map((b) => ({
-        value: b.id,
-        label: `${b.batch_number} (${b.quantity_remaining} left · exp ${b.expiry_date})`,
-      }));
-  }, [batches, saleForm.medicine_id, saleForm.record_type]);
+  const medPagination = usePagination(visibleMedicines, 10);
+  const salesPagination = usePagination(visibleSales, 10);
 
-  async function handleSaveSale(event) {
-    event.preventDefault();
+  function openStockMovementModal(medicine = null, preferredMode = 'pharmacy_sale') {
+    const defaultMedicine =
+      medicine ||
+      medicines.find((m) => Number(m.total_active_stock || 0) > 0) ||
+      medicines[0] ||
+      null;
+    setSaleTargetMedicineId(defaultMedicine?.id || '');
+    setSaleTargetMode(preferredMode);
+    setSaleServerError('');
+    setSaleModalOpen(true);
+  }
+
+  async function handleSaveSale(payload) {
     if (saleSaving) return;
 
-    const nextErr = {
-      medicine_id: validateRequired(saleForm.medicine_id, 'Medicine'),
-      quantity: validateNumberField(saleForm.quantity, 'Quantity', {
-        integer: true,
-        min: 1,
-      }),
-      record_date: validateRequired(saleForm.record_date, 'Date'),
-      notes:
-        saleForm.record_type === 'adjustment_writeoff'
-          ? validateRequired(saleForm.notes, 'Adjustment reason')
-          : '',
-    };
-    setSaleErrors(nextErr);
     setSaleServerError('');
-    if (Object.values(nextErr).some(Boolean)) return;
-
     setSaleSaving(true);
     try {
-      await apiRequest('/sales', {
+      const res = await apiRequest('/sales', {
         method: 'POST',
         organizationId: organization.id,
         storeId: store?.id,
-        body: JSON.stringify({
-          medicine_id: saleForm.medicine_id,
-          batch_id: saleForm.batch_id || null,
-          record_type: saleForm.record_type,
-          quantity: Number(saleForm.quantity),
-          record_date: saleForm.record_date,
-          department_or_channel: saleForm.department_or_channel.trim() || null,
-          notes: saleForm.notes.trim() || null,
-        }),
+        body: JSON.stringify(payload),
       });
+      const deductions = res?.data?.deductions || [];
+      const deductionSummary =
+        deductions.length > 0
+          ? ` (${deductions.map((d) => `${d.batch_number}: −${d.quantity_deducted}`).join(', ')})`
+          : '';
+      const typeLabel = RECORD_TYPE_META[payload.record_type]?.label || 'Stock movement';
       setSaleModalOpen(false);
-      setSaleForm(INITIAL_SALE_FORM);
-      setBanner('Stock movement recorded and risk metrics updated.');
+      setBanner(`${typeLabel} recorded for ${res?.data?.medicine_name || 'medicine'}${deductionSummary} and risk metrics updated.`);
       reloadData();
     } catch (err) {
       setSaleServerError(err.message);
@@ -291,9 +226,51 @@ export default function InventoryPage() {
     }
   }
 
+  async function handleAdjustBatchStock({ batch, medicineName, unitLabel, quantity_remaining, status }) {
+    if (saleSaving || !batch?.id) return;
+
+    setSaleServerError('');
+    setSaleSaving(true);
+    try {
+      await apiRequest(`/batches/${batch.id}`, {
+        method: 'PUT',
+        organizationId: organization.id,
+        storeId: store?.id,
+        body: JSON.stringify({ quantity_remaining, status }),
+      });
+      setSaleModalOpen(false);
+      setBanner(
+        `Adjusted ${medicineName} batch ${batch.batch_number} stock to ${quantity_remaining} ${unitLabel}.`
+      );
+      reloadData();
+    } catch (err) {
+      setSaleServerError(err.message);
+    } finally {
+      setSaleSaving(false);
+    }
+  }
+
+  const inventoryStats = useMemo(() => {
+    let totalUnits = 0;
+    let outOfStock = 0;
+    for (const m of medicines) {
+      const qty = Number(m.total_active_stock || 0);
+      totalUnits += qty;
+      if (qty <= 0) outOfStock += 1;
+    }
+    const dispensedCount = salesRecords.filter((s) => s.record_type !== 'adjustment_writeoff').length;
+    return {
+      totalSkus: medicines.length,
+      totalUnits,
+      outOfStock,
+      dispensedCount,
+    };
+  }, [medicines, salesRecords]);
+
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="inventory"
         title="Inventory"
         description="Medicine catalog, active stock levels, and dispensing records."
         actions={
@@ -301,22 +278,17 @@ export default function InventoryPage() {
             {canRecordSales && medicines.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  setSaleForm({ ...INITIAL_SALE_FORM, medicine_id: medicines[0]?.id || '' });
-                  setSaleErrors({});
-                  setSaleServerError('');
-                  setSaleModalOpen(true);
-                }}
-                className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                onClick={() => openStockMovementModal(null, 'pharmacy_sale')}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                Record Dispensing / Usage
+                Record Dispensing / Adjustment
               </button>
             )}
             {canManageInventory && (
               <button
                 type="button"
                 onClick={openCreateMedicine}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600"
               >
                 <Icon name="plus" className="h-4 w-4" />
                 Add Medicine
@@ -326,14 +298,82 @@ export default function InventoryPage() {
         }
       />
 
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Catalog Medicines"
+          value={inventoryStats.totalSkus}
+          loading={loading}
+          icon="pill"
+          hint={`${categories.length} therapeutic categories`}
+        />
+        <StatCard
+          label="Active Units in Stock"
+          value={inventoryStats.totalUnits.toLocaleString('en-IN')}
+          loading={loading}
+          icon="inventory"
+          tone="success"
+          hint="Across active non-depleted batches"
+        />
+        <StatCard
+          label="Out-of-Stock SKUs"
+          value={inventoryStats.outOfStock}
+          loading={loading}
+          icon="warning"
+          tone={inventoryStats.outOfStock > 0 ? 'warning' : 'success'}
+          hint="Medicines with 0 active stock"
+        />
+        <StatCard
+          label="Recent Dispensing"
+          value={canViewSales ? inventoryStats.dispensedCount : '—'}
+          loading={loading}
+          icon="trendingUp"
+          hint={`${salesRecords.length} total ledger entries`}
+        />
+      </div>
+
       {banner && (
         <div
           role="status"
-          className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
         >
           <span>{banner}</span>
           <button type="button" onClick={() => setBanner('')} className="text-xs font-semibold">
             Dismiss
+          </button>
+        </div>
+      )}
+
+      {canViewSales && (
+        <div
+          role="tablist"
+          aria-label="Inventory views"
+          className="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-slate-700 dark:bg-slate-900"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'catalog'}
+            onClick={() => setActiveView('catalog')}
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              activeView === 'catalog'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+            }`}
+          >
+            Medicine Catalog ({medicines.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'movements'}
+            onClick={() => setActiveView('movements')}
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              activeView === 'movements'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+            }`}
+          >
+            Dispensing & Adjustments ({salesRecords.length})
           </button>
         </div>
       )}
@@ -347,26 +387,54 @@ export default function InventoryPage() {
             <input
               type="search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by medicine or generic name..."
-              aria-label="Search medicines"
-              className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-brand-teal focus:outline-none"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                medPagination.setPage(1);
+                salesPagination.setPage(1);
+              }}
+              placeholder={
+                activeView === 'movements'
+                  ? 'Search by medicine, batch, channel, or notes...'
+                  : 'Search by medicine or generic name...'
+              }
+              aria-label={activeView === 'movements' ? 'Search stock movements' : 'Search medicines'}
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            aria-label="Filter by category"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-teal focus:outline-none"
-          >
-            <option value="all">All categories</option>
-            {categories.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+          {activeView === 'movements' ? (
+            <select
+              value={movementTypeFilter}
+              onChange={(event) => {
+                setMovementTypeFilter(event.target.value);
+                salesPagination.setPage(1);
+              }}
+              aria-label="Filter by transaction type"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="all">All transaction types</option>
+              <option value="pharmacy_sale">Pharmacy Sale</option>
+              <option value="hospital_ward_usage">Ward Usage</option>
+              <option value="adjustment_writeoff">Write-off</option>
+            </select>
+          ) : (
+            <select
+              value={category}
+              onChange={(event) => {
+                setCategory(event.target.value);
+                medPagination.setPage(1);
+              }}
+              aria-label="Filter by category"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="all">All categories</option>
+              {categories.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {loading ? (
@@ -377,11 +445,82 @@ export default function InventoryPage() {
           <p role="alert" className="p-8 text-center text-sm text-red-600">
             {error}
           </p>
+        ) : activeView === 'movements' ? (
+          visibleSales.length === 0 ? (
+            <p className="p-10 text-center text-sm text-slate-500">
+              No dispensing or stock adjustment records match your filter.
+            </p>
+          ) : (
+            <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-5 py-3">Date</th>
+                    <th className="px-4 py-3">Medicine</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Batch</th>
+                    <th className="px-4 py-3 text-right">Quantity</th>
+                    <th className="px-4 py-3">Channel / Ward</th>
+                    <th className="px-5 py-3">Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {salesPagination.paginatedItems.map((rec) => {
+                    const meta = RECORD_TYPE_META[rec.record_type] || {
+                      label: rec.record_type,
+                      badgeClass: 'bg-slate-100 text-slate-700',
+                    };
+                    return (
+                      <tr key={rec.id} className="hover:bg-slate-50/70">
+                        <td className="px-5 py-3 tabular-nums text-slate-600">
+                          {rec.record_date}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-900">
+                          {rec.medicine_name}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {rec.batch_number || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                          −{Number(rec.quantity || 0).toLocaleString('en-IN')}{' '}
+                          <span className="text-xs font-normal text-slate-500">
+                            {rec.medicine_unit_type || 'units'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {rec.department_or_channel || '—'}
+                        </td>
+                        <td className="max-w-xs truncate px-5 py-3 text-xs text-slate-500" title={rec.notes || ''}>
+                          {rec.notes || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              totalItems={salesPagination.totalItems}
+              page={salesPagination.page}
+              pageSize={salesPagination.pageSize}
+              onPageChange={salesPagination.setPage}
+              onPageSizeChange={salesPagination.setPageSize}
+              itemLabel="records"
+            />
+          </>
+          )
         ) : visibleMedicines.length === 0 ? (
           <p className="p-10 text-center text-sm text-slate-500">
             No medicines match your current filter.
           </p>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -392,19 +531,28 @@ export default function InventoryPage() {
                   <th className="px-4 py-3 text-right">Lead Time</th>
                   <th className="px-4 py-3 text-right">Active Stock</th>
                   <th className="px-4 py-3 text-right">Earliest Expiry</th>
-                  {canManageInventory && <th className="px-5 py-3 text-right">Actions</th>}
+                  {(canManageInventory || canRecordSales) && (
+                    <th className="px-5 py-3 text-right">Actions</th>
+                  )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visibleMedicines.map((medicine) => (
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {medPagination.paginatedItems.map((medicine) => (
                   <tr key={medicine.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3">
-                      <p className="font-medium text-slate-900">{medicine.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {[medicine.generic_name, medicine.dosage_form, medicine.strength]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300">
+                          <Icon name="pill" className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <p className="font-semibold text-slate-900">{medicine.name}</p>
+                          <p className="text-xs text-slate-500">
+                            {[medicine.generic_name, medicine.dosage_form, medicine.strength]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       {medicine.category || 'General'}
@@ -424,16 +572,36 @@ export default function InventoryPage() {
                     <td className="px-4 py-3 text-right tabular-nums text-slate-600">
                       {medicine.earliest_expiry || '—'}
                     </td>
-                    {canManageInventory && (
+                    {(canManageInventory || canRecordSales) && (
                       <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openEditMedicine(medicine)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          <Icon name="edit" className="h-3.5 w-3.5" />
-                          Edit
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {canRecordSales && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openStockMovementModal(
+                                  medicine,
+                                  (medicine.total_active_stock || 0) > 0
+                                    ? 'pharmacy_sale'
+                                    : 'adjustment_writeoff'
+                                )
+                              }
+                              className="rounded-md border border-teal-200 bg-teal-50/60 px-2.5 py-1 text-xs font-medium text-brand-teal hover:bg-teal-100/70"
+                            >
+                              Dispense
+                            </button>
+                          )}
+                          {canManageInventory && (
+                            <button
+                              type="button"
+                              onClick={() => openEditMedicine(medicine)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <Icon name="edit" className="h-3.5 w-3.5" />
+                              Edit
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -441,269 +609,44 @@ export default function InventoryPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={medPagination.totalItems}
+            page={medPagination.page}
+            pageSize={medPagination.pageSize}
+            onPageChange={medPagination.setPage}
+            onPageSizeChange={medPagination.setPageSize}
+            itemLabel="medicines"
+          />
+          </>
         )}
       </Panel>
 
-      {medModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="med-modal-title"
-        >
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id="med-modal-title" className="text-lg font-semibold text-slate-900">
-                {editingMedicine ? 'Edit Medicine' : 'Add Medicine'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => !medSaving && setMedModalOpen(false)}
-                aria-label="Close modal"
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <Icon name="close" className="h-5 w-5" />
-              </button>
-            </div>
+      <MedicineModal
+        key={`${medModalOpen}:${editingMedicine?.id || 'new'}`}
+        isOpen={medModalOpen}
+        editingMedicine={editingMedicine}
+        existingMedicines={medicines}
+        existingCategories={categories}
+        saving={medSaving}
+        serverError={medServerError}
+        onClose={() => setMedModalOpen(false)}
+        onSave={handleSaveMedicine}
+      />
 
-            {medServerError && (
-              <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {medServerError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveMedicine} noValidate className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                name="name"
-                label="Brand / display name"
-                value={medForm.name}
-                onChange={(e) => setMedForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Paracetamol 500mg"
-                required
-                disabled={medSaving}
-                error={medErrors.name}
-              />
-              <TextInput
-                name="generic_name"
-                label="Generic name"
-                value={medForm.generic_name}
-                onChange={(e) => setMedForm((p) => ({ ...p, generic_name: e.target.value }))}
-                placeholder="Paracetamol"
-                required
-                disabled={medSaving}
-                error={medErrors.generic_name}
-              />
-              <SelectInput
-                name="dosage_form"
-                label="Dosage form"
-                value={medForm.dosage_form}
-                onChange={(e) => setMedForm((p) => ({ ...p, dosage_form: e.target.value }))}
-                options={DOSAGE_FORMS}
-                required
-                disabled={medSaving}
-              />
-              <TextInput
-                name="strength"
-                label="Strength"
-                value={medForm.strength}
-                onChange={(e) => setMedForm((p) => ({ ...p, strength: e.target.value }))}
-                placeholder="500mg"
-                maxLength={50}
-                required
-                disabled={medSaving}
-                error={medErrors.strength}
-              />
-              <TextInput
-                name="category"
-                label="Category"
-                value={medForm.category}
-                onChange={(e) => setMedForm((p) => ({ ...p, category: e.target.value }))}
-                placeholder="Analgesic"
-                maxLength={60}
-                disabled={medSaving}
-              />
-              <SelectInput
-                name="unit_type"
-                label="Dispensing unit"
-                value={medForm.unit_type}
-                onChange={(e) => setMedForm((p) => ({ ...p, unit_type: e.target.value }))}
-                options={UNIT_TYPES}
-                required
-                disabled={medSaving}
-              />
-              <SelectInput
-                name="storage_condition"
-                label="Storage condition"
-                value={medForm.storage_condition}
-                onChange={(e) => setMedForm((p) => ({ ...p, storage_condition: e.target.value }))}
-                options={STORAGE_OPTIONS}
-                disabled={medSaving}
-              />
-              <NumberInput
-                name="unit_cost"
-                label="Unit cost"
-                prefix="₹"
-                min={0}
-                step="0.01"
-                value={medForm.unit_cost}
-                onChange={(e) => setMedForm((p) => ({ ...p, unit_cost: e.target.value }))}
-                required
-                disabled={medSaving}
-                error={medErrors.unit_cost}
-              />
-              <NumberInput
-                name="reorder_lead_time_days"
-                label="Reorder lead time"
-                integerOnly
-                min={1}
-                max={365}
-                suffix="days"
-                value={medForm.reorder_lead_time_days}
-                onChange={(e) => setMedForm((p) => ({ ...p, reorder_lead_time_days: e.target.value }))}
-                required
-                disabled={medSaving}
-                error={medErrors.reorder_lead_time_days}
-              />
-
-              <div className="flex justify-end gap-2.5 pt-2 sm:col-span-2">
-                <button
-                  type="button"
-                  onClick={() => setMedModalOpen(false)}
-                  disabled={medSaving}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={medSaving}
-                  className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white hover:bg-brand-navy/90 disabled:opacity-50"
-                >
-                  {medSaving ? 'Saving...' : editingMedicine ? 'Save Changes' : 'Add Medicine'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {saleModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sale-modal-title"
-        >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id="sale-modal-title" className="text-lg font-semibold text-slate-900">
-                Record Dispensing or Stock Adjustment
-              </h2>
-              <button
-                type="button"
-                onClick={() => !saleSaving && setSaleModalOpen(false)}
-                aria-label="Close modal"
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <Icon name="close" className="h-5 w-5" />
-              </button>
-            </div>
-
-            {saleServerError && (
-              <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {saleServerError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveSale} noValidate className="space-y-4">
-              <SearchableSelect
-                name="medicine_id"
-                label="Medicine"
-                value={saleForm.medicine_id}
-                onChange={(e) => setSaleForm((p) => ({ ...p, medicine_id: e.target.value, batch_id: '' }))}
-                options={medicineOptions}
-                required
-                disabled={saleSaving}
-                error={saleErrors.medicine_id}
-              />
-              <SelectInput
-                name="record_type"
-                label="Transaction type"
-                value={saleForm.record_type}
-                onChange={(e) => setSaleForm((p) => ({ ...p, record_type: e.target.value }))}
-                options={[
-                  { value: 'pharmacy_sale', label: 'Pharmacy Sale' },
-                  { value: 'hospital_ward_usage', label: 'Hospital Ward Usage' },
-                  { value: 'adjustment_writeoff', label: 'Adjustment / Write-off' },
-                ]}
-                required
-                disabled={saleSaving}
-              />
-              {batchOptionsForSale.length > 0 && (
-                <SelectInput
-                  name="batch_id"
-                  label="Batch (optional FEFO deduction)"
-                  value={saleForm.batch_id}
-                  onChange={(e) => setSaleForm((p) => ({ ...p, batch_id: e.target.value }))}
-                  options={batchOptionsForSale}
-                  placeholder="Do not deduct specific batch"
-                  disabled={saleSaving}
-                />
-              )}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <NumberInput
-                  name="quantity"
-                  label="Quantity"
-                  integerOnly
-                  min={1}
-                  value={saleForm.quantity}
-                  onChange={(e) => setSaleForm((p) => ({ ...p, quantity: e.target.value }))}
-                  required
-                  disabled={saleSaving}
-                  error={saleErrors.quantity}
-                />
-                <DateInput
-                  name="record_date"
-                  label="Date"
-                  value={saleForm.record_date}
-                  onChange={(e) => setSaleForm((p) => ({ ...p, record_date: e.target.value }))}
-                  required
-                  disabled={saleSaving}
-                  error={saleErrors.record_date}
-                />
-              </div>
-              <TextInput
-                name="notes"
-                label={saleForm.record_type === 'adjustment_writeoff' ? 'Write-off reason' : 'Notes (optional)'}
-                value={saleForm.notes}
-                onChange={(e) => setSaleForm((p) => ({ ...p, notes: e.target.value }))}
-                required={saleForm.record_type === 'adjustment_writeoff'}
-                maxLength={500}
-                disabled={saleSaving}
-                error={saleErrors.notes}
-              />
-
-              <div className="flex justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSaleModalOpen(false)}
-                  disabled={saleSaving}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saleSaving}
-                  className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white hover:bg-brand-navy/90 disabled:opacity-50"
-                >
-                  {saleSaving ? 'Recording...' : 'Record Transaction'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </>
+      <StockMovementModal
+        key={`${saleModalOpen}:${saleTargetMedicineId}:${saleTargetMode}`}
+        isOpen={saleModalOpen}
+        initialMedicineId={saleTargetMedicineId}
+        initialMode={saleTargetMode}
+        medicines={medicines}
+        batches={batches}
+        canUpdateBatches={canUpdateBatches}
+        saving={saleSaving}
+        serverError={saleServerError}
+        onClose={() => setSaleModalOpen(false)}
+        onSubmitSale={handleSaveSale}
+        onSubmitBatchAdjust={handleAdjustBatchStock}
+      />
+    </div>
   );
 }

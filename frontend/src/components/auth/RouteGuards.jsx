@@ -5,7 +5,17 @@ import { useOrganization } from '../../hooks/useOrganization.js';
 function FullScreenSpinner({ message = 'Loading workspace...' }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-brand-teal" />
+      <img
+        src="/brand/pillsafe-icon.png"
+        alt="Pill Safe"
+        width={44}
+        height={52}
+        loading="eager"
+        decoding="sync"
+        fetchPriority="high"
+        className="mb-4 h-12 w-auto object-contain"
+      />
+      <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-brand-teal" />
       <p className="mt-3 text-sm font-medium text-slate-600">{message}</p>
     </div>
   );
@@ -41,8 +51,8 @@ export function PublicOnlyRoute() {
     return <Navigate to="/reset-password" replace />;
   }
 
-  if (isAuthenticated && !needsOnboarding) {
-    return <Navigate to="/dashboard" replace />;
+  if (isAuthenticated && hasWorkspace) {
+    return <Navigate to={needsOnboarding ? '/onboarding' : '/dashboard'} replace />;
   }
 
   return <Outlet />;

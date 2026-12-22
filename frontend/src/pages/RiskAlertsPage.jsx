@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Icon from '../components/ui/Icon.jsx';
 import NoticeBanner from '../components/ui/NoticeBanner.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import Pagination from '../components/ui/Pagination.jsx';
 import Panel from '../components/ui/Panel.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { SkeletonBlock } from '../components/ui/Skeleton.jsx';
 import { getRiskConfig } from '../config/riskLevels.js';
 import { useOrganization } from '../hooks/useOrganization.js';
+import { usePagination } from '../hooks/usePagination.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
 const LEVEL_FILTERS = ['ALL', 'EXPIRED', 'QUARANTINE', 'HIGH', 'MEDIUM', 'LOW'];
@@ -26,9 +29,11 @@ export default function RiskAlertsPage() {
   const initialSum = orgId ? getCachedGet('/risk/summary', orgId, storeId)?.data : null;
   const initialAlerts = orgId ? getCachedGet('/risk/alerts', orgId, storeId)?.data : null;
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [summary, setSummary] = useState(() => initialSum ?? null);
   const [alerts, setAlerts] = useState(() => initialAlerts ?? []);
-  const [levelFilter, setLevelFilter] = useState('ALL');
+  const requestedLevel = (searchParams.get('risk_level') || 'ALL').toUpperCase();
+  const levelFilter = LEVEL_FILTERS.includes(requestedLevel) ? requestedLevel : 'ALL';
   const [includeResolved, setIncludeResolved] = useState(false);
   const [loading, setLoading] = useState(() => !(initialSum && initialAlerts));
   const [analyzing, setAnalyzing] = useState(false);
@@ -115,10 +120,12 @@ export default function RiskAlertsPage() {
   }
 
   const counts = summary?.counts ?? {};
+  const alertPagination = usePagination(alerts, 10);
 
   return (
-    <>
+    <div className="mc-page-enter space-y-6">
       <PageHeader
+        icon="warning"
         title="Risk Alerts"
         description="Expiry exposure, slow-moving stock, and quarantine safety alerts."
         actions={
@@ -127,7 +134,7 @@ export default function RiskAlertsPage() {
               type="button"
               onClick={handleRunAnalysis}
               disabled={analyzing}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-navy px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-brand-navy/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-50"
             >
               <Icon name="refresh" className={`h-3.5 w-3.5 ${analyzing ? 'animate-spin' : ''}`} />
               {analyzing ? 'Analyzing...' : 'Run Risk Analysis'}
@@ -136,7 +143,7 @@ export default function RiskAlertsPage() {
         }
       />
 
-      <NoticeBanner variant="estimate" className="mb-6" />
+      <NoticeBanner variant="estimate" />
 
       {banner && (
         <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
@@ -149,7 +156,7 @@ export default function RiskAlertsPage() {
         </div>
       )}
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Alerts" value={summary?.total_alerts ?? 0} loading={loading} icon="warning" />
         <StatCard
           label="Expired + Quarantine"
@@ -177,30 +184,42 @@ export default function RiskAlertsPage() {
       </div>
 
       <Panel
+        icon="warning"
+        tone="danger"
         title="Alert Queue"
+        description="Filter active or resolved alerts by severity."
         action={
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap gap-1">
+            <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800">
               {LEVEL_FILTERS.map((lvl) => (
                 <button
                   key={lvl}
                   type="button"
-                  onClick={() => setLevelFilter(lvl)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  onClick={() => {
+                    setSearchParams(
+                      lvl === 'ALL' ? {} : { risk_level: lvl },
+                      { replace: true }
+                    );
+                    alertPagination.setPage(1);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                     levelFilter === lvl
-                      ? 'bg-brand-navy text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700'
                   }`}
                 >
                   {lvl}
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={includeResolved}
-                onChange={(e) => setIncludeResolved(e.target.checked)}
+                onChange={(e) => {
+                  setIncludeResolved(e.target.checked);
+                  alertPagination.setPage(1);
+                }}
                 className="rounded border-slate-300"
               />
               Show resolved
@@ -226,8 +245,9 @@ export default function RiskAlertsPage() {
             No risk alerts match the selected filter.
           </p>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {alerts.map((alert) => {
+          <>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {alertPagination.paginatedItems.map((alert) => {
               const config = getRiskConfig(alert.risk_level);
               return (
                 <div
@@ -266,7 +286,7 @@ export default function RiskAlertsPage() {
                     <button
                       type="button"
                       onClick={() => handleToggleResolve(alert)}
-                      className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     >
                       {alert.is_resolved ? 'Reopen' : 'Mark Resolved'}
                     </button>
@@ -275,8 +295,17 @@ export default function RiskAlertsPage() {
               );
             })}
           </div>
+          <Pagination
+            totalItems={alertPagination.totalItems}
+            page={alertPagination.page}
+            pageSize={alertPagination.pageSize}
+            onPageChange={alertPagination.setPage}
+            onPageSizeChange={alertPagination.setPageSize}
+            itemLabel="alerts"
+          />
+          </>
         )}
       </Panel>
-    </>
+    </div>
   );
 }

@@ -1,14 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 
-const rawUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-const rawAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+const rawUrl = (import.meta.env.SUPABASE_URL || '').trim();
+const rawAnonKey = (import.meta.env.SUPABASE_ANON_KEY || '').trim();
 
 function validateSupabaseConfig(url, key) {
   if (!url || !key) {
     return {
       ok: false,
       error:
-        'Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in frontend/.env.',
+        'Missing SUPABASE_URL or SUPABASE_ANON_KEY in frontend/.env.',
     };
   }
 
@@ -18,14 +18,14 @@ function validateSupabaseConfig(url, key) {
   } catch {
     return {
       ok: false,
-      error: `Invalid VITE_SUPABASE_URL ("${url}"). It must be a valid https:// URL (e.g. https://<project-ref>.supabase.co).`,
+      error: `Invalid SUPABASE_URL ("${url}"). It must be a valid https:// URL (e.g. https://<project-ref>.supabase.co).`,
     };
   }
 
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     return {
       ok: false,
-      error: 'VITE_SUPABASE_URL must start with https:// or http://.',
+      error: 'SUPABASE_URL must start with https:// or http://.',
     };
   }
 

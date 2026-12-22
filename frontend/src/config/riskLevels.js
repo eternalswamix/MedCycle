@@ -16,7 +16,7 @@ export const RISK_LEVEL_CONFIG = {
   LOW: {
     value: 'LOW',
     label: 'Low risk',
-    badgeClass: 'bg-emerald-100 text-emerald-800 ring-emerald-600/20',
+    badgeClass: 'bg-emerald-100 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/30',
     dotClass: 'bg-emerald-500',
     requiresIsolation: false,
     message: 'Estimated low expiry risk. Keep following FEFO order.',
@@ -24,7 +24,7 @@ export const RISK_LEVEL_CONFIG = {
   MEDIUM: {
     value: 'MEDIUM',
     label: 'Medium risk',
-    badgeClass: 'bg-amber-100 text-amber-800 ring-amber-600/20',
+    badgeClass: 'bg-amber-100 text-amber-800 ring-amber-600/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/30',
     dotClass: 'bg-amber-500',
     requiresIsolation: false,
     message: 'Estimated medium expiry risk. Monitor this batch and keep following FEFO order.',
@@ -32,7 +32,7 @@ export const RISK_LEVEL_CONFIG = {
   HIGH: {
     value: 'HIGH',
     label: 'High risk',
-    badgeClass: 'bg-orange-100 text-orange-800 ring-orange-600/20',
+    badgeClass: 'bg-orange-100 text-orange-800 ring-orange-600/20 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-400/30',
     dotClass: 'bg-orange-500',
     requiresIsolation: false,
     message:
@@ -41,7 +41,7 @@ export const RISK_LEVEL_CONFIG = {
   EXPIRED: {
     value: 'EXPIRED',
     label: 'Expired',
-    badgeClass: 'bg-red-100 text-red-800 ring-red-600/20',
+    badgeClass: 'bg-red-100 text-red-800 ring-red-600/20 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-400/30',
     dotClass: 'bg-red-500',
     requiresIsolation: true,
     message: ISOLATION_MESSAGE,
@@ -49,7 +49,7 @@ export const RISK_LEVEL_CONFIG = {
   QUARANTINE: {
     value: 'QUARANTINE',
     label: 'Quarantine',
-    badgeClass: 'bg-purple-100 text-purple-800 ring-purple-600/20',
+    badgeClass: 'bg-purple-100 text-purple-800 ring-purple-600/20 dark:bg-purple-500/15 dark:text-purple-300 dark:ring-purple-400/30',
     dotClass: 'bg-purple-500',
     requiresIsolation: true,
     message: ISOLATION_MESSAGE,
@@ -66,7 +66,7 @@ export const RISK_LEVELS = Object.keys(RISK_LEVEL_CONFIG);
 const UNKNOWN_RISK_CONFIG = {
   value: 'UNKNOWN',
   label: 'Unknown',
-  badgeClass: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+  badgeClass: 'bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-700/60 dark:text-slate-200 dark:ring-slate-500/30',
   dotClass: 'bg-slate-400',
   requiresIsolation: true,
   message: `Risk level not recognised. ${ISOLATION_MESSAGE}`,

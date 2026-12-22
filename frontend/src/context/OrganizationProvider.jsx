@@ -147,11 +147,18 @@ export default function OrganizationProvider({ children }) {
 
   const value = useMemo(() => {
     const terminology = buildTerminology(activeOrganization?.org_type);
+    const registrationMode = activeOrganization?.registration_mode || 'single_pharmacy';
+    const isMultiStore = registrationMode === 'multi_store';
+    const isSinglePharmacy = !isMultiStore;
+
     return {
       organization: activeOrganization,
       store: activeStore,
       organizations,
       stores: authorizedStores,
+      registrationMode,
+      isMultiStore,
+      isSinglePharmacy,
       role: activeOrganization?.role ?? null,
       permissions: activeOrganization?.permissions ?? [],
       can,

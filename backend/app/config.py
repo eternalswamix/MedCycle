@@ -27,10 +27,10 @@ class Config:
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_size": 10,
         "max_overflow": 10,
-        "pool_pre_ping": False,
+        "pool_pre_ping": True,
         "pool_recycle": 900,
         "connect_args": {
-            "connect_timeout": 10,
+            "connect_timeout": 4,
             "keepalives": 1,
             "keepalives_idle": 15,
             "keepalives_interval": 5,
