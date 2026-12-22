@@ -136,14 +136,49 @@ export default function BatchesPage() {
     return batches.filter((b) => b.status === statusFilter);
   }, [batches, statusFilter]);
 
+  const existingBatchMap = useMemo(() => {
+    const map = new Map();
+    for (const b of batches) {
+      const norm = String(b.batch_number || '').trim().toUpperCase();
+      if (norm) map.set(norm, b);
+    }
+    return map;
+  }, [batches]);
+
+  const duplicateBatchMatch = useMemo(() => {
+    const norm = form.batch_number.trim().toUpperCase();
+    if (!norm) return null;
+    return existingBatchMap.get(norm) || null;
+  }, [existingBatchMap, form.batch_number]);
+
+  function generateUniqueBatchNumber(medId) {
+    const med = medicines.find((m) => m.id === medId);
+    const prefix = (med?.name || 'MED')
+      .replace(/[^A-Za-z0-9]/g, '')
+      .slice(0, 3)
+      .toUpperCase() || 'BAT';
+    const now = new Date();
+    const mmyyyy = `${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+    let seq = 1;
+    let candidate = `${prefix}-${mmyyyy}-${seq}`;
+    while (existingBatchMap.has(candidate.toUpperCase())) {
+      seq += 1;
+      candidate = `${prefix}-${mmyyyy}-${seq}`;
+    }
+    return candidate;
+  }
+
   async function handleCreateBatch(event) {
     event.preventDefault();
     if (submitting) return;
 
     const receivedMax = Number(form.quantity_received) || undefined;
+    const duplicateMsg = duplicateBatchMatch
+      ? `Batch number "${duplicateBatchMatch.batch_number}" already exists (${duplicateBatchMatch.medicine_name}). Batch numbers must always be unique.`
+      : '';
     const nextErr = {
       medicine_id: validateRequired(form.medicine_id, 'Medicine'),
-      batch_number: validateRequired(form.batch_number, 'Batch number'),
+      batch_number: duplicateMsg || validateRequired(form.batch_number, 'Batch number'),
       quantity_received: validateNumberField(form.quantity_received, 'Quantity received', {
         integer: true,
         min: 1,
@@ -162,7 +197,7 @@ export default function BatchesPage() {
     };
     setFormErrors(nextErr);
     setFormServerError('');
-    if (Object.values(nextErr).some(Boolean)) return;
+    if (duplicateBatchMatch || Object.values(nextErr).some(Boolean)) return;
 
     const payload = {
       medicine_id: form.medicine_id,
@@ -439,17 +474,41 @@ export default function BatchesPage() {
                 error={formErrors.medicine_id}
                 className="sm:col-span-2"
               />
-              <TextInput
-                name="batch_number"
-                label="Batch number"
-                value={form.batch_number}
-                onChange={(e) => setForm((p) => ({ ...p, batch_number: e.target.value }))}
-                placeholder="PCM-2026-B"
-                maxLength={80}
-                required
-                disabled={submitting}
-                error={formErrors.batch_number}
-              />
+              <div>
+                <TextInput
+                  name="batch_number"
+                  label="Batch number"
+                  value={form.batch_number}
+                  onChange={(e) => {
+                    setFormErrors((p) => ({ ...p, batch_number: '' }));
+                    setForm((p) => ({ ...p, batch_number: e.target.value }));
+                  }}
+                  placeholder="PCM-2026-B"
+                  maxLength={80}
+                  required
+                  disabled={submitting}
+                  error={
+                    formErrors.batch_number ||
+                    (duplicateBatchMatch
+                      ? `Batch number "${duplicateBatchMatch.batch_number}" already exists (${duplicateBatchMatch.medicine_name}). Batch numbers must always be unique.`
+                      : '')
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormErrors((p) => ({ ...p, batch_number: '' }));
+                    setForm((p) => ({
+                      ...p,
+                      batch_number: generateUniqueBatchNumber(p.medicine_id),
+                    }));
+                  }}
+                  disabled={submitting}
+                  className="mt-1 text-[11px] font-semibold text-brand-teal hover:underline"
+                >
+                  Auto-generate unique batch no.
+                </button>
+              </div>
               <TextInput
                 name="supplier_name"
                 label="Supplier (optional)"
@@ -522,8 +581,8 @@ export default function BatchesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white hover:bg-brand-navy/90 disabled:opacity-50"
+                  disabled={submitting || Boolean(duplicateBatchMatch)}
+                  className="rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white hover:bg-brand-navy/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submitting ? 'Creating...' : 'Create Batch'}
                 </button>

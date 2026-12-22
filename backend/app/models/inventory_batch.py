@@ -16,10 +16,8 @@ class InventoryBatch(db.Model):
     __table_args__ = (
         UniqueConstraint(
             "organization_id",
-            "store_id",
-            "medicine_id",
             "batch_number",
-            name="uq_inventory_batch_store"
+            name="uq_inventory_batch_org_number"
         ),
         CheckConstraint(
             "quantity_received > 0",

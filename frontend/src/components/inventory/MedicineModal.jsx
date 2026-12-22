@@ -253,7 +253,24 @@ export default function MedicineModal({
     return [...new Set(combined)].slice(0, 8);
   }, [existingCategories]);
 
-  const duplicateMatch = useMemo(() => {
+  const duplicateVariantMatch = useMemo(() => {
+    const targetName = form.name.trim().toLowerCase();
+    const targetForm = form.dosage_form.trim().toLowerCase();
+    const targetStrength = form.strength.replace(/\s+/g, '').toLowerCase();
+    if (!targetName || targetName.length < 2) return null;
+    return (
+      existingMedicines.find(
+        (m) =>
+          m.id !== editingMedicine?.id &&
+          m.name.trim().toLowerCase() === targetName &&
+          (m.dosage_form || '').trim().toLowerCase() === targetForm &&
+          (m.strength || '').replace(/\s+/g, '').toLowerCase() === targetStrength
+      ) || null
+    );
+  }, [editingMedicine?.id, existingMedicines, form.dosage_form, form.name, form.strength]);
+
+  const sameNameMatch = useMemo(() => {
+    if (duplicateVariantMatch) return null;
     const targetName = form.name.trim().toLowerCase();
     if (!targetName || targetName.length < 2) return null;
     return (
@@ -263,7 +280,17 @@ export default function MedicineModal({
           m.name.trim().toLowerCase() === targetName
       ) || null
     );
-  }, [editingMedicine?.id, existingMedicines, form.name]);
+  }, [duplicateVariantMatch, editingMedicine?.id, existingMedicines, form.name]);
+
+  const existingPresetKeys = useMemo(() => {
+    const keys = new Set();
+    for (const m of existingMedicines) {
+      keys.add(
+        `${m.name.trim().toLowerCase()}|${(m.dosage_form || '').trim().toLowerCase()}|${(m.strength || '').replace(/\s+/g, '').toLowerCase()}`
+      );
+    }
+    return keys;
+  }, [existingMedicines]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 
@@ -318,7 +345,9 @@ export default function MedicineModal({
     if (saving) return;
 
     const nextErr = {
-      name: validateRequired(form.name, 'Medicine name'),
+      name: duplicateVariantMatch
+        ? `${duplicateVariantMatch.name} (${duplicateVariantMatch.dosage_form}, ${duplicateVariantMatch.strength}) already exists.`
+        : validateRequired(form.name, 'Medicine name'),
       generic_name: validateRequired(form.generic_name, 'Generic name'),
       strength: validateRequired(form.strength, 'Strength'),
       unit_cost: validateNumberField(form.unit_cost, 'Unit cost', { min: 0 }),
@@ -329,7 +358,7 @@ export default function MedicineModal({
       ),
     };
     setErrors(nextErr);
-    if (Object.values(nextErr).some(Boolean)) return;
+    if (duplicateVariantMatch || Object.values(nextErr).some(Boolean)) return;
 
     onSave({
       ...form,
@@ -403,15 +432,30 @@ export default function MedicineModal({
               </div>
             )}
 
-            {duplicateMatch && (
+            {duplicateVariantMatch && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+              >
+                <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>
+                  Duplicate blocked: <strong>{duplicateVariantMatch.name}</strong> (
+                  {duplicateVariantMatch.dosage_form}, {duplicateVariantMatch.strength}) is already in
+                  your catalog. Edit the existing item or add stock on the Batches page instead.
+                </span>
+              </div>
+            )}
+
+            {sameNameMatch && (
               <div
                 role="status"
                 className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
               >
                 <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <span>
-                  <strong>{duplicateMatch.name}</strong> ({duplicateMatch.strength || 'existing'})
-                  is already in your catalog. Verify you are not adding a duplicate SKU.
+                  <strong>{sameNameMatch.name}</strong> ({sameNameMatch.dosage_form},{' '}
+                  {sameNameMatch.strength || 'existing'}) is already in your catalog. Make sure the
+                  dosage form or strength differs before saving.
                 </span>
               </div>
             )}
@@ -427,19 +471,24 @@ export default function MedicineModal({
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_PRESETS.map((preset) => {
                     const active = form.name === preset.name;
+                    const presetKey = `${preset.name.trim().toLowerCase()}|${preset.dosage_form.toLowerCase()}|${preset.strength.replace(/\s+/g, '').toLowerCase()}`;
+                    const alreadyAdded = existingPresetKeys.has(presetKey);
                     return (
                       <button
                         key={preset.name}
                         type="button"
                         onClick={() => applyPreset(preset)}
-                        disabled={saving}
+                        disabled={saving || alreadyAdded}
+                        title={alreadyAdded ? 'Already in your catalog' : `Fill ${preset.name}`}
                         className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                          active
-                            ? 'border-brand-teal bg-brand-teal text-white shadow-2xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-brand-teal/50 hover:text-brand-teal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                          alreadyAdded
+                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-500'
+                            : active
+                              ? 'border-brand-teal bg-brand-teal text-white shadow-2xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-brand-teal/50 hover:text-brand-teal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                         }`}
                       >
-                        {preset.name}
+                        {preset.name}{alreadyAdded ? ' (Added)' : ''}
                       </button>
                     );
                   })}
@@ -671,8 +720,8 @@ export default function MedicineModal({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-navy px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-navy/90 disabled:opacity-50"
+              disabled={saving || Boolean(duplicateVariantMatch)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-navy px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-navy/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving
                 ? 'Saving...'
