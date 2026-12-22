@@ -37,8 +37,8 @@ export default function Logo({ theme = 'dark', showTagline = false, showWordmark
             className="h-6 w-auto object-contain"
           />
           {showTagline && (
-            <span className={`mt-1 text-[10.5px] font-medium tracking-wide ${styles.tagline}`}>
-              Pharmacy Intelligence
+            <span className={`mt-1 text-[10px] font-medium tracking-wide ${styles.tagline}`}>
+              Predict. Prevent. Preserve.
             </span>
           )}
         </div>

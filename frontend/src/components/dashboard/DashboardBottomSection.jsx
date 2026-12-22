@@ -269,7 +269,7 @@ export default function DashboardBottomSection({
       {/* 3. Risk Reduction Insights */}
       <section
         aria-labelledby="risk-reduction-heading"
-        className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 lg:col-span-3"
+        className="flex flex-col justify-between rounded-2xl border border-emerald-100/90 bg-gradient-to-br from-[#ecfdf5] via-[#f6fefb] to-white p-5 shadow-[0_6px_22px_-8px_rgba(16,185,129,0.12)] dark:border-slate-800 dark:bg-none dark:bg-slate-900 lg:col-span-3"
       >
         <div>
           <div className="flex items-center gap-2.5">
