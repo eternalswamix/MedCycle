@@ -12,7 +12,7 @@
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20RLS-10b981?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-f59e0b?style=for-the-badge)](./LICENSE)
 
-[Explore Live Demo](https://pill-safe-snowy.vercel.app) · [Features](#-core-features) · [Architecture](#-architecture) · [Quick Start](#-quick-start) · [API Reference](#-api-reference-apiv1) · [Attribution & License](#-license--mandatory-attribution)
+[Explore Live Demo](https://pill-safe-snowy.vercel.app) · [Features](#core-features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [API Reference](#api-reference-apiv1) · [Attribution & License](#license--mandatory-attribution)
 
 </div>
 
@@ -28,17 +28,18 @@ Pharmacies, clinics, and hospital dispensaries lose significant revenue every ye
 
 ## Table of Contents
 
-- [Core Features](#-core-features)
-- [Architecture](#-architecture)
-- [Role-Based Access Control (RBAC)](#-role-based-access-control-rbac)
-- [Tech Stack](#-tech-stack)
-- [Quick Start](#-quick-start)
-- [Environment Configuration](#-environment-configuration)
-- [Database Migrations & Auth Setup](#-database-migrations--supabase-auth-setup)
-- [API Reference (`/api/v1`)](#-api-reference-apiv1)
-- [Testing & Verification](#-testing--verification)
-- [Security Controls & Honest Limitations](#-security-controls--honest-limitations)
-- [License & Mandatory Attribution](#-license--mandatory-attribution)
+- [Why PillSafe?](#why-pillsafe)
+- [Core Features](#core-features)
+- [Architecture](#architecture)
+- [Role-Based Access Control (RBAC)](#role-based-access-control-rbac)
+- [Tech Stack](#tech-stack)
+- [Quick Start](#quick-start)
+- [Environment Configuration](#environment-configuration)
+- [Database Schema & Supabase Auth Setup](#database-schema--supabase-auth-setup)
+- [API Reference (`/api/v1`)](#api-reference-apiv1)
+- [Testing & Verification](#testing--verification)
+- [Security Controls & Honest Limitations](#security-controls--honest-limitations)
+- [License & Mandatory Attribution](#license--mandatory-attribution)
 
 ---
 
@@ -158,8 +159,6 @@ npm run dev
 
 Frontend runs on `http://localhost:5173`.
 
-> **API Testing:** Import [`docs/postman/MediCycle_AI.postman_collection.json`](docs/postman/MediCycle_AI.postman_collection.json) and [`docs/postman/MediCycle_AI.local.postman_environment.json`](docs/postman/MediCycle_AI.local.postman_environment.json) into Postman to test endpoints directly.
-
 ---
 
 ## Environment Configuration
@@ -187,14 +186,12 @@ Frontend runs on `http://localhost:5173`.
 
 ---
 
-## Database Migrations & Supabase Auth Setup
+## Database Schema & Supabase Auth Setup
 
-1. Open the **Supabase SQL Editor** for your project and execute migrations in order:
-   - [`docs/migrations/001_multi_tenant_auth_rls.sql`](docs/migrations/001_multi_tenant_auth_rls.sql) — Idempotent multi-tenant schema, RBAC tables, `store_id` backfill, and RLS policies.
-   - [`docs/migrations/003_unique_emails_and_store_mode_rules.sql`](docs/migrations/003_unique_emails_and_store_mode_rules.sql) — Unique store/org email indexes and single-pharmacy vs. multi-store database rules.
-   - Optional demo binding template: [`docs/migrations/002_claim_existing_demo_org_example.sql`](docs/migrations/002_claim_existing_demo_org_example.sql)
-   - Rollback scripts are available in `docs/migrations/*_rollback.sql`.
-2. In **Supabase Dashboard → Authentication → URL Configuration**:
+1. **PostgreSQL Schema & Row Level Security (RLS):**
+   - Create tables via SQLAlchemy models (`organizations`, `stores`, `profiles`, `roles`, `permissions`, `role_permissions`, `organization_members`, `store_memberships`, `invitations`, `audit_logs`, `medicines`, `inventory_batches`, `sales_records`, `risk_alerts`, and `forecasts`) in your Supabase PostgreSQL instance.
+   - Enable organization- and store-scoped Row Level Security policies (`auth.uid()`) on tenant tables and enforce unique indexes for store/organization emails and batch numbers.
+2. **Supabase Dashboard → Authentication → URL Configuration:**
    - **Site URL:** `http://localhost:5173` (or `https://pill-safe-snowy.vercel.app` in production)
    - **Redirect URLs:** Add `http://localhost:5173/**` (and `https://pill-safe-snowy.vercel.app/**`)
 

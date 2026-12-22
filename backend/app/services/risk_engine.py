@@ -22,10 +22,8 @@ UNSAFE_QUARANTINE_STATUSES = frozenset(
 COLD_START_HIGH_DAYS = 30
 COLD_START_MEDIUM_DAYS = 60
 
-# Ambiguity note: No separate handbook markdown/PDF exists in this repository
-# (docs/ contains only tables_create.sql). For active batches with positive
-# historical demand and positive estimated waste, we conservatively apply the
-# documented 30/60-day horizon windows plus a 0.50 waste-ratio threshold.
+# Thresholds for active batches with positive historical demand and estimated waste:
+# apply the 30/60-day horizon windows plus a 0.50 waste-ratio threshold.
 ACTIVE_HIGH_DAYS = 30
 ACTIVE_MEDIUM_DAYS = 60
 HIGH_WASTE_RATIO_THRESHOLD = Decimal("0.50")
