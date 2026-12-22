@@ -55,6 +55,8 @@ class RedactingJsonFormatter(logging.Formatter):
                     payload[k] = "[REDACTED]"
                 else:
                     payload[k] = v
+        if record.exc_info:
+            payload["exception"] = _redact_text(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
 
 

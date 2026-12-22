@@ -279,7 +279,7 @@ export default function StockMovementModal({
       medicine_id: validateRequired(form.medicine_id, 'Medicine'),
       quantity:
         eligibleBatches.length === 0
-          ? 'No eligible batch stock available for this transaction.'
+          ? 'No stock is available to deduct for this medicine.'
           : qtyErr,
       record_date: validateRequired(form.record_date, 'Date'),
       notes: isWriteoffMode ? validateRequired(form.notes, 'Write-off reason') : '',
@@ -337,7 +337,7 @@ export default function StockMovementModal({
               Record Dispensing or Stock Adjustment
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Deduct stock automatically in FEFO order, write off damaged/expired stock, or adjust a batch count.
+              Record sales, ward usage, write-offs, or update stock counts — oldest batches are used first.
             </p>
           </div>
           <button
@@ -410,8 +410,8 @@ export default function StockMovementModal({
                   {isRecountMode
                     ? 'No batches found for this medicine.'
                     : isWriteoffMode
-                      ? 'No non-depleted batches with remaining stock for this medicine.'
-                      : 'No active, non-expired batches available to dispense for this medicine.'}
+                      ? 'No stock batches with remaining units found for this medicine.'
+                      : 'No active, non-expired stock available to dispense for this medicine.'}
                 </p>
                 <p className="mt-1 opacity-90">
                   {isRecountMode || isWriteoffMode ? (
@@ -489,21 +489,21 @@ export default function StockMovementModal({
               <>
                 <SelectInput
                   name="batch_id"
-                  label="Batch deduction strategy"
+                  label="Stock batch to use"
                   value={selectedSpecificBatch ? selectedSpecificBatch.id : 'auto'}
                   onChange={(e) => handleBatchChange(e.target.value)}
                   options={[
                     {
                       value: 'auto',
-                      label: `Auto FEFO — earliest expiry first (${totalEligibleStock} ${unitLabel} available)`,
+                      label: `Automatic — earliest expiring batch first (${totalEligibleStock} ${unitLabel} available)`,
                     },
                     ...batchSelectOptions,
                   ]}
                   disabled={saving}
                   hint={
                     selectedSpecificBatch
-                      ? `Deducting only from ${selectedSpecificBatch.batch_number} (${selectedSpecificBatch.quantity_remaining} ${unitLabel} available).`
-                      : `Automatically deducts from earliest-expiring eligible batches (${eligibleBatches.length} batch${eligibleBatches.length === 1 ? '' : 'es'}).`
+                      ? `Using stock only from batch ${selectedSpecificBatch.batch_number} (${selectedSpecificBatch.quantity_remaining} ${unitLabel} available).`
+                      : `Automatically uses stock from batches expiring soonest (${eligibleBatches.length} batch${eligibleBatches.length === 1 ? '' : 'es'}).`
                   }
                 />
 

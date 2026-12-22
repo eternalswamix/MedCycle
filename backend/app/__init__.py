@@ -157,23 +157,43 @@ def create_app(test_config=None):
 
     @app.errorhandler(400)
     def _bad_request(_err):
-        return jsonify({"status": "error", "code": "BAD_REQUEST", "message": "Invalid request"}), 400
+        return jsonify({
+            "status": "error",
+            "code": "BAD_REQUEST",
+            "message": "Please check your details and try again.",
+        }), 400
 
     @app.errorhandler(404)
     def _not_found(_err):
-        return jsonify({"status": "error", "code": "NOT_FOUND", "message": "Resource not found"}), 404
+        return jsonify({
+            "status": "error",
+            "code": "NOT_FOUND",
+            "message": "We couldn't find what you were looking for.",
+        }), 404
 
     @app.errorhandler(405)
     def _method_not_allowed(_err):
-        return jsonify({"status": "error", "code": "METHOD_NOT_ALLOWED", "message": "Method not allowed"}), 405
+        return jsonify({
+            "status": "error",
+            "code": "METHOD_NOT_ALLOWED",
+            "message": "This action isn't supported here.",
+        }), 405
 
     @app.errorhandler(413)
     def _payload_too_large(_err):
-        return jsonify({"status": "error", "code": "PAYLOAD_TOO_LARGE", "message": "Request payload exceeds size limit"}), 413
+        return jsonify({
+            "status": "error",
+            "code": "PAYLOAD_TOO_LARGE",
+            "message": "The information entered is too large. Please shorten it and try again.",
+        }), 413
 
     @app.errorhandler(500)
     def _internal_error(_err):
-        return jsonify({"status": "error", "code": "INTERNAL_ERROR", "message": "An unexpected internal error occurred"}), 500
+        return jsonify({
+            "status": "error",
+            "code": "INTERNAL_ERROR",
+            "message": "Something went wrong on our side. Please wait a moment and try again.",
+        }), 500
 
     @app.route("/api/v1/health", methods=["GET"])
     def health():
