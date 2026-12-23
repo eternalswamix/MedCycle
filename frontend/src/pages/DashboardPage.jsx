@@ -9,6 +9,13 @@ import { useAuth } from '../hooks/useAuth.js';
 import { useOrganization } from '../hooks/useOrganization.js';
 import { apiRequest, getCachedGet } from '../services/api.js';
 
+function formatIsoLabel(isoDate) {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+}
+
 function getLocalIsoOffset(daysAgo) {
   const dt = new Date();
   dt.setDate(dt.getDate() - daysAgo);
@@ -28,22 +35,11 @@ export default function DashboardPage() {
   const orgId = organization?.id;
   const storeId = store?.id;
 
-  const canViewBatches = can('batch.view');
-  const canViewMedicines = can('inventory.view');
-  const canViewSales = can('sales.view');
   const canViewRisk = can('risk.view');
 
   const initialDash = orgId ? getCachedGet('/dashboard/summary', orgId, storeId)?.data ?? null : null;
-  const initialBatches = orgId && canViewBatches ? getCachedGet('/batches', orgId, storeId)?.data ?? null : null;
-  const initialMeds = orgId && canViewMedicines ? getCachedGet('/medicines', orgId, storeId)?.data ?? null : null;
-  const initialSales = orgId && canViewSales ? getCachedGet('/sales', orgId, storeId)?.data ?? null : null;
-  const initialAllAlerts = orgId && canViewRisk ? getCachedGet('/risk/alerts?include_resolved=true', orgId, storeId)?.data ?? null : null;
 
   const [dashData, setDashData] = useState(() => initialDash);
-  const [batches, setBatches] = useState(() => initialBatches ?? []);
-  const [medicines, setMedicines] = useState(() => initialMeds ?? []);
-  const [sales, setSales] = useState(() => initialSales ?? []);
-  const [allAlerts, setAllAlerts] = useState(() => initialAllAlerts ?? []);
   const [movementDays, setMovementDays] = useState(30);
   const [loading, setLoading] = useState(() => !initialDash);
   const [error, setError] = useState('');
@@ -54,17 +50,9 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       const cachedDash = getCachedGet('/dashboard/summary', orgId, storeId)?.data;
-      const cachedBatches = canViewBatches ? getCachedGet('/batches', orgId, storeId)?.data : null;
-      const cachedMeds = canViewMedicines ? getCachedGet('/medicines', orgId, storeId)?.data : null;
-      const cachedSales = canViewSales ? getCachedGet('/sales', orgId, storeId)?.data : null;
-      const cachedAlerts = canViewRisk ? getCachedGet('/risk/alerts?include_resolved=true', orgId, storeId)?.data : null;
 
       if (cachedDash) {
         setDashData(cachedDash);
-        if (cachedBatches) setBatches(cachedBatches);
-        if (cachedMeds) setMedicines(cachedMeds);
-        if (cachedSales) setSales(cachedSales);
-        if (cachedAlerts) setAllAlerts(cachedAlerts);
         setLoading(false);
       } else {
         setLoading(true);
@@ -72,20 +60,12 @@ export default function DashboardPage() {
       setError('');
 
       try {
-        const opts = { organizationId: orgId, storeId, signal: controller.signal };
-        const [dashRes, batchRes, medRes, salesRes, alertsRes] = await Promise.all([
-          apiRequest('/dashboard/summary', opts),
-          canViewBatches ? apiRequest('/batches', opts) : Promise.resolve({ data: [] }),
-          canViewMedicines ? apiRequest('/medicines', opts) : Promise.resolve({ data: [] }),
-          canViewSales ? apiRequest('/sales', opts) : Promise.resolve({ data: [] }),
-          canViewRisk ? apiRequest('/risk/alerts?include_resolved=true', opts) : Promise.resolve({ data: [] }),
-        ]);
-
+        const dashRes = await apiRequest('/dashboard/summary', {
+          organizationId: orgId,
+          storeId,
+          signal: controller.signal,
+        });
         setDashData(dashRes.data ?? null);
-        setBatches(batchRes.data ?? []);
-        setMedicines(medRes.data ?? []);
-        setSales(salesRes.data ?? []);
-        setAllAlerts(alertsRes.data ?? []);
       } catch (err) {
         if (err?.name !== 'AbortError') {
           setError(err.message);
@@ -99,13 +79,13 @@ export default function DashboardPage() {
 
     loadDashboard();
     return () => controller.abort();
-  }, [orgId, storeId, canViewBatches, canViewMedicines, canViewSales, canViewRisk]);
+  }, [orgId, storeId]);
 
   const summary = dashData?.risk_summary ?? null;
   const counts = useMemo(() => summary?.counts ?? {}, [summary]);
   const breakdown = summary?.breakdown ?? null;
   const alerts = dashData?.top_alerts ?? [];
-  const medicineCount = dashData?.medicine_count ?? medicines.length;
+  const medicineCount = dashData?.medicine_count ?? 0;
 
   const {
     totalStockValue,
@@ -123,41 +103,15 @@ export default function DashboardPage() {
     trendSeriesByWindow,
     riskOptimization,
   } = useMemo(() => {
-    const medMap = new Map(medicines.map((m) => [m.id, m]));
-
-    let stockVal = 0;
-    let activeUnits = 0;
-    let safeUnits = 0;
-    let exp30 = 0;
-    let exp7 = 0;
-    const expiryBuckets = [0, 0, 0, 0, 0];
-
-    for (const b of batches) {
-      const qty = Number(b.quantity_remaining || 0);
-      const med = medMap.get(b.medicine_id);
-      const unitCost = Number(b.unit_cost ?? med?.unit_cost ?? 0);
-      const days = b.days_to_expiry;
-
-      if (qty > 0 && b.status === 'active') {
-        activeUnits += qty;
-        stockVal += qty * unitCost;
-        if (days == null || days > 30) {
-          safeUnits += qty;
-        }
-        if (days != null && days >= 0 && days <= 30) {
-          exp30 += 1;
-          if (days <= 7) exp7 += 1;
-        }
-      }
-
-      if (days != null && qty > 0) {
-        if (days <= 7) expiryBuckets[0] += qty;
-        else if (days <= 15) expiryBuckets[1] += qty;
-        else if (days <= 30) expiryBuckets[2] += qty;
-        else if (days <= 60) expiryBuckets[3] += qty;
-        else expiryBuckets[4] += qty;
-      }
-    }
+    const stockMetrics = dashData?.stock_metrics ?? {};
+    const stockVal = Number(stockMetrics.total_stock_value ?? 0);
+    const activeUnits = Number(stockMetrics.total_active_units ?? 0);
+    const safeUnits = Number(stockMetrics.healthy_units ?? 0);
+    const exp30 = Number(stockMetrics.expiring_30_count ?? 0);
+    const exp7 = Number(stockMetrics.expiring_7_count ?? 0);
+    const expiryBuckets = Array.isArray(stockMetrics.expiry_buckets)
+      ? stockMetrics.expiry_buckets.map((v) => Number(v || 0))
+      : [0, 0, 0, 0, 0];
 
     const totalAlertsActive = Object.values(counts).reduce((sum, v) => sum + Number(v || 0), 0);
     const expQ = Number(counts.EXPIRED ?? 0) + Number(counts.QUARANTINE ?? 0);
@@ -170,74 +124,46 @@ export default function DashboardPage() {
         ? Math.max(0, Math.round(((low + medium) / totalAlertsActive) * 100))
         : 100;
 
-    // Group daily dispensing & write-off volumes
-    const dailyOutflowMap = new Map();
-    const dailyDispenseMap = new Map();
-    const medDemandMap = new Map();
-    let totalDispensedAll = 0;
+    const topMeds = (dashData?.top_medicines ?? []).map((item) => ({
+      medicineId: item.medicine_id,
+      medicineName: item.medicine_name || 'Medicine',
+      totalUnits: Number(item.total_units || 0),
+      sharePct: Number(item.share_pct || 0),
+    }));
 
-    for (const s of sales) {
-      const dateStr = s.record_date;
-      const qty = Number(s.quantity || 0);
-      if (dateStr) {
-        dailyOutflowMap.set(dateStr, (dailyOutflowMap.get(dateStr) || 0) + qty);
-      }
-      if (s.record_type !== 'adjustment_writeoff') {
-        totalDispensedAll += qty;
-        if (dateStr) {
-          dailyDispenseMap.set(dateStr, (dailyDispenseMap.get(dateStr) || 0) + qty);
-        }
-        const cur = medDemandMap.get(s.medicine_id) || {
-          medicineId: s.medicine_id,
-          medicineName: s.medicine_name || 'Medicine',
-          totalUnits: 0,
-        };
-        cur.totalUnits += qty;
-        medDemandMap.set(s.medicine_id, cur);
-      }
-    }
+    const daily90 = Array.isArray(dashData?.daily_movement_90d) && dashData.daily_movement_90d.length > 0
+      ? dashData.daily_movement_90d
+      : Array.from({ length: 90 }, (_, i) => ({
+          date: getLocalIsoOffset(89 - i).iso,
+          dispensed_units: 0,
+          writeoff_units: 0,
+          total_outflow: 0,
+        }));
 
-    const topMeds = [...medDemandMap.values()]
-      .sort((a, b) => b.totalUnits - a.totalUnits)
-      .slice(0, 5)
-      .map((item) => ({
-        ...item,
-        sharePct: totalDispensedAll > 0 ? Math.max(1, Math.round((item.totalUnits / totalDispensedAll) * 100)) : 0,
-      }));
-
-    // Build historical stock movement series (reconstructing backward from current real stock)
+    const slice30 = daily90.slice(-30);
     const reconstructed = [];
     let runningTotal = activeUnits;
     let runningHealthy = safeUnits;
-    for (let offset = 0; offset < 30; offset += 1) {
-      const { iso, label } = getLocalIsoOffset(offset);
+    for (let idx = slice30.length - 1; idx >= 0; idx -= 1) {
+      const pt = slice30[idx];
       reconstructed.unshift({
-        iso,
-        label,
+        iso: pt.date,
+        label: formatIsoLabel(pt.date),
         totalStock: runningTotal,
         healthyStock: runningHealthy,
       });
-      const dayOut = dailyOutflowMap.get(iso) || 0;
-      const dayDisp = dailyDispenseMap.get(iso) || 0;
-      runningTotal += dayOut;
-      runningHealthy += dayDisp;
+      runningTotal += Number(pt.total_outflow || 0);
+      runningHealthy += Number(pt.dispensed_units || 0);
     }
 
-    // Build Stock Trend series for 7D, 30D, 90D from real sales
-    const buildDispenseSeries = (daysCount) => {
-      const pts = [];
-      for (let offset = daysCount - 1; offset >= 0; offset -= 1) {
-        const { iso, label } = getLocalIsoOffset(offset);
-        pts.push({
-          iso,
-          label,
-          units: dailyDispenseMap.get(iso) || 0,
-        });
-      }
-      return pts;
-    };
+    const toTrendPoints = (slice) =>
+      slice.map((pt) => ({
+        iso: pt.date,
+        label: formatIsoLabel(pt.date),
+        units: Number(pt.dispensed_units || 0),
+      }));
 
-    const resolvedAlertsCount = allAlerts.filter((a) => a.is_resolved).length;
+    const resolvedAlertsCount = Number(dashData?.resolved_alerts_count ?? 0);
     const totalEvaluated = Math.max(1, totalAlertsActive + resolvedAlertsCount);
     const optScore =
       totalAlertsActive + resolvedAlertsCount > 0
@@ -262,9 +188,9 @@ export default function DashboardPage() {
       movementSeries: reconstructed,
       topMedicines: topMeds,
       trendSeriesByWindow: {
-        '7D': buildDispenseSeries(7),
-        '30D': buildDispenseSeries(30),
-        '90D': buildDispenseSeries(90),
+        '7D': toTrendPoints(daily90.slice(-7)),
+        '30D': toTrendPoints(daily90.slice(-30)),
+        '90D': toTrendPoints(daily90),
       },
       riskOptimization: {
         scorePct: optScore,
@@ -272,7 +198,7 @@ export default function DashboardPage() {
         urgentRemaining: atRisk,
       },
     };
-  }, [allAlerts, batches, counts, medicines, sales]);
+  }, [counts, dashData]);
 
   const firstName = useMemo(() => {
     const raw = (profile?.full_name || '').trim();
@@ -396,7 +322,7 @@ export default function DashboardPage() {
         atRiskCount={atRiskCount}
         expiredQuarantineCount={expiredQuarantineCount}
         stockHealthPct={stockHealthPct}
-        healthyBatchesCount={healthyBatchesCount || Math.round(healthyUnits > 0 ? batches.length : 0)}
+        healthyBatchesCount={healthyBatchesCount || (healthyUnits > 0 ? 1 : 0)}
         sparklines={sparklines}
         loading={loading}
       />

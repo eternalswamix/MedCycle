@@ -311,8 +311,6 @@ def get_authorized_context(
     cache_allowed = is_cache_enabled() and request.method == "GET"
     ctx_cache_key = f"permctx:user:{user.id}:oid:{org_id}:store:{store_uuid or 'default'}"
     if cache_allowed:
-        app_obj = current_app._get_current_object()
-
         def _load_ctx_snapshot():
             snap, _, err_resp = _resolve_auth_snapshot_from_db(
                 user=user,
@@ -325,12 +323,10 @@ def get_authorized_context(
                 return err_resp
             return snap
 
-        result = read_cache.swr_fetch(
+        result = read_cache.fetch_strict(
             ctx_cache_key,
             _load_ctx_snapshot,
-            fresh_ttl=120.0,
-            stale_ttl=900.0,
-            app=app_obj,
+            ttl_seconds=30.0,
         )
         if not isinstance(result, _CachedAuthSnapshot):
             # Do not keep authorization error tuples in cache across requests

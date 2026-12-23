@@ -58,8 +58,13 @@ VALID_STORE_TYPES = frozenset(
 VALID_REG_MODES = frozenset({"single_pharmacy", "multi_store"})
 
 
-def _serialize_store(store: Store) -> dict:
-    return {
+def _serialize_store(
+    store: Store,
+    *,
+    role_override: str | None = None,
+    member_role: str | None = None,
+) -> dict:
+    payload = {
         "id": str(store.id),
         "organization_id": str(store.organization_id),
         "name": store.name,
@@ -78,11 +83,21 @@ def _serialize_store(store: Store) -> dict:
         "is_active": bool(store.is_active),
         "created_at": store.created_at.isoformat() if store.created_at else None,
     }
+    if member_role is not None or role_override is not None:
+        effective_role = role_override or member_role
+        payload["role_override"] = role_override
+        payload["effective_role"] = effective_role
+        payload["permissions"] = get_role_permissions(effective_role)
+    return payload
 
 
 def _serialize_org_membership(
-    org: Organization, member: OrganizationMember, stores: list[Store]
+    org: Organization,
+    member: OrganizationMember,
+    stores: list[Store],
+    store_role_overrides: dict[uuid.UUID, str | None] | None = None,
 ) -> dict:
+    overrides = store_role_overrides or {}
     return {
         "id": str(org.id),
         "name": org.name,
@@ -103,58 +118,74 @@ def _serialize_org_membership(
         "role": member.role,
         "all_stores_access": bool(member.all_stores_access),
         "permissions": get_role_permissions(member.role),
-        "stores": [_serialize_store(store) for store in stores],
+        "stores": [
+            _serialize_store(
+                store,
+                role_override=overrides.get(store.id),
+                member_role=member.role,
+            )
+            for store in stores
+        ],
         "created_at": org.created_at.isoformat() if org.created_at else None,
     }
 
 
-def _build_me_payload(user, profile: Profile | None, session=None) -> dict:
+def load_user_org_memberships_and_stores(user_id: uuid.UUID, session=None) -> list[dict]:
+    """Load active organization memberships and authorized stores (including store role overrides)."""
     s = session or db.session
     memberships = (
         s.query(OrganizationMember, Organization)
         .join(Organization, OrganizationMember.organization_id == Organization.id)
         .filter(
-            OrganizationMember.user_id == user.id,
+            OrganizationMember.user_id == user_id,
             OrganizationMember.status == "active",
             Organization.is_active.is_(True),
         )
         .order_by(Organization.name.asc())
         .all()
     )
+    if not memberships:
+        return []
 
     org_ids = [org.id for _, org in memberships]
-    stores_by_org: dict = {oid: [] for oid in org_ids}
-    if org_ids:
-        all_stores = (
-            s.query(Store)
-            .filter(Store.organization_id.in_(org_ids), Store.is_active.is_(True))
-            .order_by(Store.is_primary.desc(), Store.name.asc())
-            .all()
+    stores_by_org: dict[uuid.UUID, list[Store]] = {oid: [] for oid in org_ids}
+    all_stores = (
+        s.query(Store)
+        .filter(Store.organization_id.in_(org_ids), Store.is_active.is_(True))
+        .order_by(Store.is_primary.desc(), Store.name.asc())
+        .all()
+    )
+    all_access_by_org = {m.organization_id: bool(m.all_stores_access) for m, _ in memberships}
+    store_memberships = (
+        s.query(StoreMembership)
+        .filter(
+            StoreMembership.organization_id.in_(org_ids),
+            StoreMembership.user_id == user_id,
+            StoreMembership.is_active.is_(True),
         )
-        all_access_by_org = {m.organization_id: bool(m.all_stores_access) for m, _ in memberships}
-        need_store_membership = not all(all_access_by_org.values())
-        member_store_ids = (
-            {
-                sm.store_id
-                for sm in s.query(StoreMembership.store_id)
-                .filter(
-                    StoreMembership.organization_id.in_(org_ids),
-                    StoreMembership.user_id == user.id,
-                    StoreMembership.is_active.is_(True),
-                )
-                .all()
-            }
-            if need_store_membership
-            else set()
-        )
-        for store_row in all_stores:
-            if all_access_by_org.get(store_row.organization_id) or store_row.id in member_store_ids:
-                stores_by_org.setdefault(store_row.organization_id, []).append(store_row)
+        .all()
+    )
+    member_store_ids = {sm.store_id for sm in store_memberships}
+    role_overrides = {sm.store_id: sm.role_override for sm in store_memberships if sm.role_override}
 
-    org_list = [
-        _serialize_org_membership(org, member, stores_by_org.get(org.id, []))
+    for store_row in all_stores:
+        if all_access_by_org.get(store_row.organization_id) or store_row.id in member_store_ids:
+            stores_by_org.setdefault(store_row.organization_id, []).append(store_row)
+
+    return [
+        _serialize_org_membership(
+            org,
+            member,
+            stores_by_org.get(org.id, []),
+            store_role_overrides=role_overrides,
+        )
         for member, org in memberships
     ]
+
+
+def _build_me_payload(user, profile: Profile | None, session=None) -> dict:
+    s = session or db.session
+    org_list = load_user_org_memberships_and_stores(user.id, session=s)
 
     now = datetime.now(timezone.utc)
     pending_invites = []
@@ -256,12 +287,10 @@ def get_me():
     app_obj = current_app._get_current_object()
 
     try:
-        payload = read_cache.swr_fetch(
+        payload = read_cache.fetch_strict(
             cache_key,
             lambda: _load_me_payload(user),
-            fresh_ttl=45.0,
-            stale_ttl=600.0,
-            app=app_obj,
+            ttl_seconds=30.0,
         )
     except SQLAlchemyError:
         db.session.rollback()

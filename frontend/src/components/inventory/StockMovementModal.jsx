@@ -233,6 +233,8 @@ export default function StockMovementModal({
     }));
   }
 
+  const channelPresets = CHANNEL_PRESETS[form.mode] || [];
+
   function handleSubmit(event) {
     event.preventDefault();
     if (saving) return;
@@ -310,7 +312,6 @@ export default function StockMovementModal({
     });
   }
 
-  const channelPresets = CHANNEL_PRESETS[form.mode] || [];
   const batchSelectOptions = eligibleBatches.map((b) => {
     const expiredTag = b.expiry_date && b.expiry_date < todayIso ? ' · Expired' : '';
     const statusTag = b.status !== 'active' ? ` · ${b.status.replaceAll('_', ' ')}` : expiredTag;

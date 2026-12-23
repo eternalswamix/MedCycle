@@ -37,7 +37,7 @@ export default function AuthProvider({ children }) {
   const workspaceRef = useRef(null);
   const workspaceLoadRef = useRef(null);
 
-  const loadWorkspace = useCallback(async (activeSession, signal, { silent = false } = {}) => {
+  const loadWorkspace = useCallback(async (activeSession, signal, { silent = false, skipCache = false } = {}) => {
     const userId = activeSession?.user?.id || null;
     if (!activeSession?.access_token || !userId) {
       workspaceRef.current = null;
@@ -47,6 +47,7 @@ export default function AuthProvider({ children }) {
     }
 
     if (
+      !skipCache &&
       workspaceLoadRef.current?.userId === userId &&
       !workspaceLoadRef.current.signal?.aborted
     ) {
@@ -63,6 +64,7 @@ export default function AuthProvider({ children }) {
         const meResponse = await apiRequest('/auth/me', {
           accessToken: activeSession.access_token,
           signal,
+          skipCache,
         });
 
         let data = meResponse.data;
@@ -345,7 +347,7 @@ export default function AuthProvider({ children }) {
 
   const refreshWorkspace = useCallback(async () => {
     if (!session) return null;
-    return loadWorkspace(session, undefined, { silent: true });
+    return loadWorkspace(session, undefined, { silent: true, skipCache: true });
   }, [session, loadWorkspace]);
 
   const resolvedProfile = useMemo(() => {

@@ -13,3 +13,4 @@ dist/
 *.key
 .DS_Store
 docs
+tests/

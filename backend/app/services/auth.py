@@ -17,8 +17,9 @@ import jwt
 from jwt import PyJWKSet
 import requests
 
-from app.extensions import db
+from app.extensions import db, read_session
 from app.models import Profile
+from app.services.cache import is_cache_enabled, read_cache
 
 
 @dataclass(frozen=True)
@@ -279,6 +280,24 @@ def get_authenticated_user() -> tuple[AuthenticatedUser | None, tuple | None]:
         return None, _auth_error(error_msg or "Invalid authentication token", code="INVALID_TOKEN", status_code=401)
 
     user_id = uuid.UUID(str(claims["sub"]))
+
+    def _is_profile_active() -> bool:
+        with read_session() as rdb:
+            row = rdb.query(Profile.is_active).filter(Profile.id == user_id).first()
+            return True if row is None else bool(row[0])
+
+    if is_cache_enabled():
+        is_active = read_cache.fetch_strict(
+            f"user_active:user:{user_id}",
+            _is_profile_active,
+            ttl_seconds=30.0,
+        )
+    else:
+        is_active = _is_profile_active()
+
+    if not is_active:
+        return None, _auth_error("Account is deactivated", code="ACCOUNT_INACTIVE", status_code=403)
+
     user_meta = claims.get("user_metadata") if isinstance(claims.get("user_metadata"), dict) else {}
     pending_meta = user_meta.get("pending_onboarding") if isinstance(user_meta.get("pending_onboarding"), dict) else {}
     email = str(claims.get("email") or user_meta.get("email") or "").strip().lower()

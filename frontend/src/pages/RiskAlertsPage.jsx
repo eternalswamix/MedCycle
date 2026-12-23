@@ -175,7 +175,11 @@ export default function RiskAlertsPage() {
         />
         <StatCard
           label="Estimated Exposure"
-          value={currency.format(summary?.total_estimated_value_at_risk_inr ?? 0)}
+          value={currency.format(
+            summary?.total_actionable_value_at_risk_inr ??
+              summary?.total_estimated_value_at_risk_inr ??
+              0
+          )}
           loading={loading}
           icon="rupee"
           tone="danger"

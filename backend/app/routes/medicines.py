@@ -11,10 +11,11 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db, read_session
-from app.models import InventoryBatch, Medicine
+from app.models import InventoryBatch, Medicine, RiskAlert
 from app.services.cache import invalidate_org_cache, read_cache
 from app.services.org_context import get_authorized_context
 from app.services.rbac import record_audit_log
+from app.services.risk_engine import calculate_avg_daily_demand, evaluate_batch_risk
 from app.services.security import (
     parse_decimal_value,
     parse_strict_int,
@@ -285,10 +286,13 @@ def update_medicine(medicine_id):
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": "Invalid storage_condition"}), 400
         medicine.storage_condition = val
 
+    unit_cost_changed = False
     if "unit_cost" in data:
         val, err = parse_decimal_value(data.get("unit_cost"), "unit_cost", minimum=Decimal("0"))
         if err or val is None:
             return jsonify({"status": "error", "code": "VALIDATION_ERROR", "message": err or "Invalid unit_cost"}), 400
+        if Decimal(str(medicine.unit_cost or 0)) != val:
+            unit_cost_changed = True
         medicine.unit_cost = val
 
     if "reorder_lead_time_days" in data:
@@ -313,6 +317,55 @@ def update_medicine(medicine_id):
 
     medicine.updated_at = datetime.now(timezone.utc)
     try:
+        recomputed_batches = 0
+        if unit_cost_changed:
+            dep_batches_query = db.session.query(InventoryBatch).filter(
+                InventoryBatch.organization_id == org_id,
+                InventoryBatch.medicine_id == medicine.id,
+                InventoryBatch.unit_cost.is_(None),
+            )
+            if store_id is not None:
+                dep_batches_query = dep_batches_query.filter(InventoryBatch.store_id == store_id)
+            dep_batches = dep_batches_query.all()
+            if dep_batches:
+                pre_demand = calculate_avg_daily_demand(
+                    organization_id=org_id,
+                    medicine_id=medicine.id,
+                    store_id=medicine.store_id,
+                )
+                dep_ids = [b.id for b in dep_batches]
+                alerts = (
+                    db.session.query(RiskAlert)
+                    .filter(
+                        RiskAlert.organization_id == org_id,
+                        RiskAlert.batch_id.in_(dep_ids),
+                    )
+                    .all()
+                )
+                alerts_by_batch = {a.batch_id: a for a in alerts}
+                for b in dep_batches:
+                    b_demand = (
+                        pre_demand
+                        if b.store_id == medicine.store_id
+                        else calculate_avg_daily_demand(
+                            organization_id=org_id,
+                            medicine_id=medicine.id,
+                            store_id=b.store_id,
+                        )
+                    )
+                    evaluate_batch_risk(
+                        batch=b,
+                        organization_id=org_id,
+                        medicine=medicine,
+                        persist=True,
+                        commit=False,
+                        preloaded_demand=b_demand,
+                        preloaded_alert=alerts_by_batch.get(b.id),
+                        has_preloaded_alert=True,
+                        flush_on_persist=False,
+                    )
+                recomputed_batches = len(dep_batches)
+
         record_audit_log(
             action="medicine.updated",
             resource_type="medicine",
@@ -320,7 +373,7 @@ def update_medicine(medicine_id):
             organization_id=org_id,
             store_id=store_id,
             actor_user_id=ctx.user.id,
-            details={"name": medicine.name},
+            details={"name": medicine.name, "unit_cost_changed": unit_cost_changed, "risk_batches_updated": recomputed_batches},
         )
         db.session.commit()
         invalidate_org_cache(org_id)

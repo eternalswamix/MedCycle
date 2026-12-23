@@ -132,6 +132,8 @@ def create_app(test_config=None):
 
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store, max-age=0"
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
 
         if request.is_secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

@@ -118,6 +118,29 @@ function sleepWithSignal(delayMs, signal) {
   });
 }
 
+function withAbortSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function fetchWithColdStartRetry(url, fetchInit, { retryColdStart, signal }) {
   const maxAttempts = retryColdStart ? COLD_START_RETRY_DELAYS_MS.length + 1 : 1;
 
@@ -236,8 +259,8 @@ export async function apiRequest(path, options = {}) {
       return persisted.data;
     }
     const existingInflight = inflightRequests.get(cacheKey);
-    if (existingInflight && !signal) {
-      return existingInflight;
+    if (existingInflight) {
+      return withAbortSignal(existingInflight, signal);
     }
   }
 
@@ -264,18 +287,20 @@ export async function apiRequest(path, options = {}) {
     headers['X-Store-Id'] = storeId;
   }
 
-  const runFetch = async () => {
+  const canShareInflight = method === 'GET' && !skipCache;
+
+  const runFetch = async (fetchSignal) => {
     const response = await fetchWithColdStartRetry(
       `${API_BASE_URL}${path}`,
       {
         ...fetchOptions,
         method,
         headers,
-        signal,
+        signal: fetchSignal,
       },
       {
         retryColdStart: shouldRetryColdStart,
-        signal,
+        signal: fetchSignal,
       }
     );
 
@@ -342,15 +367,15 @@ export async function apiRequest(path, options = {}) {
     return result;
   };
 
-  if (method === 'GET' && !skipCache && !signal) {
-    const promise = runFetch().finally(() => {
+  if (canShareInflight) {
+    const sharedPromise = runFetch(undefined).finally(() => {
       inflightRequests.delete(cacheKey);
     });
-    inflightRequests.set(cacheKey, promise);
-    return promise;
+    inflightRequests.set(cacheKey, sharedPromise);
+    return withAbortSignal(sharedPromise, signal);
   }
 
-  return runFetch();
+  return runFetch(signal);
 }
 
 export function getCachedGet(path, organizationId, storeId) {

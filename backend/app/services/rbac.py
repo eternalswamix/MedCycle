@@ -125,7 +125,7 @@ def can_assign_role(actor_role: str | None, target_role: str) -> bool:
     if actor_role == "owner":
         return True
     if actor_role == "admin":
-        return target_role not in ("owner", "admin") or target_role == "admin"
+        return target_role != "owner"
     return False
 
 

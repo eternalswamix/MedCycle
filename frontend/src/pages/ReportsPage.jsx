@@ -41,7 +41,7 @@ export default function ReportsPage() {
 
   const initialMeds = orgId ? getCachedGet('/medicines', orgId, storeId)?.data : null;
   const initialBatches = orgId ? getCachedGet('/batches', orgId, storeId)?.data : null;
-  const initialSales = orgId && canViewSales ? getCachedGet('/sales', orgId, storeId)?.data : null;
+  const initialSales = orgId && canViewSales ? getCachedGet('/sales?limit=2000&offset=0', orgId, storeId)?.data : null;
   const initialAlerts = orgId && canViewRisk ? getCachedGet('/risk/alerts', orgId, storeId)?.data : null;
 
   const [medicines, setMedicines] = useState(() => initialMeds ?? []);
@@ -55,20 +55,34 @@ export default function ReportsPage() {
     if (!orgId) return undefined;
     const controller = new AbortController();
 
+    async function fetchAllSales(opts) {
+      const pageSize = 2000;
+      let offset = 0;
+      const allRows = [];
+      for (let pageIdx = 0; pageIdx < 25; pageIdx += 1) {
+        const res = await apiRequest(`/sales?limit=${pageSize}&offset=${offset}`, opts);
+        const rows = res.data ?? [];
+        allRows.push(...rows);
+        if (!res.has_more || rows.length === 0) break;
+        offset += rows.length;
+      }
+      return allRows;
+    }
+
     async function loadReports() {
       if (!(initialMeds && initialBatches)) setLoading(true);
       setError('');
       try {
         const opts = { organizationId: orgId, storeId, signal: controller.signal };
-        const [medRes, batchRes, salesRes, alertsRes] = await Promise.all([
+        const [medRes, batchRes, salesRows, alertsRes] = await Promise.all([
           apiRequest('/medicines', opts),
           apiRequest('/batches', opts),
-          canViewSales ? apiRequest('/sales', opts) : Promise.resolve({ data: [] }),
+          canViewSales ? fetchAllSales(opts) : Promise.resolve([]),
           canViewRisk ? apiRequest('/risk/alerts', opts) : Promise.resolve({ data: [] }),
         ]);
         setMedicines(medRes.data ?? []);
         setBatches(batchRes.data ?? []);
-        setSales(salesRes.data ?? []);
+        setSales(salesRows);
         setAlerts(alertsRes.data ?? []);
       } catch (err) {
         if (err?.name !== 'AbortError') setError(err.message);
@@ -99,11 +113,18 @@ export default function ReportsPage() {
     const dispensedUnits = sales
       .filter((s) => s.record_type !== 'adjustment_writeoff')
       .reduce((sum, s) => sum + Number(s.quantity || 0), 0);
-    const totalRiskExposure = alerts.reduce(
+    const actionableAlerts = alerts.filter((a) => a.risk_level !== 'LOW');
+    const totalRiskExposure = actionableAlerts.reduce(
       (sum, a) => sum + Number(a.estimated_value_at_risk || 0),
       0
     );
-    return { totalStockValue, expiring30Count, dispensedUnits, totalRiskExposure };
+    return {
+      totalStockValue,
+      expiring30Count,
+      dispensedUnits,
+      totalRiskExposure,
+      actionableAlertCount: actionableAlerts.length,
+    };
   }, [alerts, batches, medicines, sales]);
 
   const categorySummary = useMemo(() => {
@@ -215,12 +236,12 @@ export default function ReportsPage() {
           hint="Active batches needing FEFO priority"
         />
         <StatCard
-          label="Recent Units Dispensed"
+          label="Units Dispensed"
           value={metrics.dispensedUnits.toLocaleString('en-IN')}
           loading={loading}
           icon="trendingUp"
           tone="success"
-          hint={`Across ${sales.length} recent records`}
+          hint={`Across ${sales.length.toLocaleString('en-IN')} records`}
         />
         <StatCard
           label="Value at Expiry Risk"
@@ -228,7 +249,7 @@ export default function ReportsPage() {
           loading={loading}
           icon="shield"
           tone="danger"
-          hint={`${alerts.length} unresolved alerts`}
+          hint={`${metrics.actionableAlertCount} actionable alerts (excl. Low)`}
         />
       </div>
 
