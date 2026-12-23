@@ -38,7 +38,7 @@ export default function Header({
   onOpenCommand,
 }) {
   useLocation();
-  const { profile } = useAuth();
+  const { profile, signOut } = useAuth();
   const { organization, organizations, store, stores, isMultiStore, can } = useOrganization();
   const { theme } = usePreferences();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -277,6 +277,21 @@ export default function Header({
                   <Icon name="settings" className="h-4 w-4 text-slate-400" />
                   <span>Settings</span>
                 </Link>
+
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" role="separator" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsUserMenuOpen(false);
+                    signOut();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                >
+                  <Icon name="logout" className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
+                  <span>Sign out</span>
+                </button>
               </div>
             </div>
           )}
