@@ -135,9 +135,16 @@ export default function OrganizationProvider({ children }) {
     [authorizedStores, userId]
   );
 
+  const activePermissions = useMemo(
+    () => activeStore?.permissions ?? activeOrganization?.permissions ?? [],
+    [activeStore, activeOrganization]
+  );
+
+  const activeRole = activeStore?.effective_role ?? activeOrganization?.role ?? null;
+
   const permissionsSet = useMemo(
-    () => new Set(activeOrganization?.permissions ?? []),
-    [activeOrganization]
+    () => new Set(activePermissions),
+    [activePermissions]
   );
 
   const can = useCallback(
@@ -159,8 +166,8 @@ export default function OrganizationProvider({ children }) {
       registrationMode,
       isMultiStore,
       isSinglePharmacy,
-      role: activeOrganization?.role ?? null,
-      permissions: activeOrganization?.permissions ?? [],
+      role: activeRole,
+      permissions: activePermissions,
       can,
       terminology,
       switchOrganization,
@@ -171,6 +178,8 @@ export default function OrganizationProvider({ children }) {
   }, [
     activeOrganization,
     activeStore,
+    activeRole,
+    activePermissions,
     organizations,
     authorizedStores,
     can,

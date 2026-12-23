@@ -22,6 +22,7 @@ from app.routes.auth import (
     VALID_STORE_TYPES,
     _serialize_org_membership,
     _serialize_store,
+    load_user_org_memberships_and_stores,
 )
 from app.services.auth import ensure_profile_for_user, require_auth
 from app.services.cache import (
@@ -42,6 +43,7 @@ from app.services.rbac import (
     record_audit_log,
 )
 from app.services.security import (
+    apply_rate_limit,
     clean_str,
     find_email_conflict,
     normalize_email,
@@ -67,50 +69,7 @@ orgs_bp = Blueprint("organizations", __name__)
 
 def fetch_user_organizations_payload(user_id: uuid.UUID) -> dict:
     with read_session() as rdb:
-        rows = (
-            rdb.query(OrganizationMember, Organization)
-            .join(Organization, OrganizationMember.organization_id == Organization.id)
-            .filter(
-                OrganizationMember.user_id == user_id,
-                OrganizationMember.status == "active",
-                Organization.is_active.is_(True),
-            )
-            .order_by(Organization.name.asc())
-            .all()
-        )
-        stores_by_org: dict[uuid.UUID, list[Store]] = {}
-        if rows:
-            org_ids = [org.id for _, org in rows]
-            all_stores = (
-                rdb.query(Store)
-                .filter(Store.organization_id.in_(org_ids), Store.is_active.is_(True))
-                .order_by(Store.is_primary.desc(), Store.name.asc())
-                .all()
-            )
-            all_access_by_org = {m.organization_id: bool(m.all_stores_access) for m, _ in rows}
-            need_store_membership = not all(all_access_by_org.values())
-            member_store_ids = (
-                {
-                    sm.store_id
-                    for sm in rdb.query(StoreMembership.store_id)
-                    .filter(
-                        StoreMembership.organization_id.in_(org_ids),
-                        StoreMembership.user_id == user_id,
-                        StoreMembership.is_active.is_(True),
-                    )
-                    .all()
-                }
-                if need_store_membership
-                else set()
-            )
-            for s in all_stores:
-                if all_access_by_org.get(s.organization_id) or s.id in member_store_ids:
-                    stores_by_org.setdefault(s.organization_id, []).append(s)
-
-    data = [
-        _serialize_org_membership(org, member, stores_by_org.get(org.id, []))
-        for member, org in rows
-    ]
+        data = load_user_org_memberships_and_stores(user_id, session=rdb)
     return {"status": "success", "count": len(data), "data": data}
 
 
@@ -119,14 +78,11 @@ def fetch_user_organizations_payload(user_id: uuid.UUID) -> dict:
 def list_organizations():
     user = g.current_user
     cache_key = f"orgs_list:user:{user.id}"
-    app_obj = current_app._get_current_object()
 
-    payload = read_cache.swr_fetch(
+    payload = read_cache.fetch_strict(
         cache_key,
         lambda: fetch_user_organizations_payload(user.id),
-        fresh_ttl=60.0,
-        stale_ttl=600.0,
-        app=app_obj,
+        ttl_seconds=30.0,
     )
     return jsonify(payload), 200
 
@@ -134,7 +90,28 @@ def list_organizations():
 @orgs_bp.route("/organizations", methods=["POST"])
 @require_auth
 def create_organization():
+    limited = apply_rate_limit("org_create", 10, 60, current_app)
+    if limited is not None:
+        return limited
+
     user = g.current_user
+    active_memberships = (
+        db.session.query(OrganizationMember)
+        .join(Organization, OrganizationMember.organization_id == Organization.id)
+        .filter(
+            OrganizationMember.user_id == user.id,
+            OrganizationMember.status == "active",
+            Organization.is_active.is_(True),
+        )
+        .all()
+    )
+    if active_memberships and not any(has_permission(m.role, "org.create") for m in active_memberships):
+        return jsonify({
+            "status": "error",
+            "code": "FORBIDDEN",
+            "message": "Only organization owners can create additional organizations.",
+        }), 403
+
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"status": "error", "code": "INVALID_BODY", "message": "JSON request body is required"}), 400

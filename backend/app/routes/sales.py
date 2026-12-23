@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import uuid
 
 from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db, read_session
-from app.models import InventoryBatch, Medicine, SalesRecord
+from app.models import InventoryBatch, Medicine, RiskAlert, SalesRecord
 from app.services.cache import invalidate_org_cache, read_cache
 from app.services.org_context import get_authorized_context
 from app.services.rbac import record_audit_log
-from app.services.risk_engine import UNSAFE_QUARANTINE_STATUSES, evaluate_batch_risk
+from app.services.risk_engine import (
+    LOOKBACK_DAYS,
+    UNSAFE_QUARANTINE_STATUSES,
+    calculate_avg_daily_demand,
+    evaluate_batch_risk,
+)
 from app.services.security import (
     parse_iso_date,
     parse_strict_int,
@@ -28,22 +34,52 @@ sales_bp = Blueprint("sales", __name__)
 VALID_RECORD_TYPES = frozenset(
     {"pharmacy_sale", "hospital_ward_usage", "adjustment_writeoff"}
 )
+DEFAULT_SALES_LIMIT = 500
+MAX_SALES_LIMIT = 2000
 
 
 def sales_cache_key(
     org_id: uuid.UUID,
     store_id: uuid.UUID | None,
     medicine_id: str | None = None,
+    limit: int = DEFAULT_SALES_LIMIT,
+    offset: int = 0,
+    since_days: int | None = None,
+    record_type: str | None = None,
 ) -> str:
-    return f"sales:org:{org_id}:store:{store_id or 'all'}:m:{medicine_id or ''}"
+    return (
+        f"sales:org:{org_id}:store:{store_id or 'all'}"
+        f":m:{medicine_id or ''}:lim:{limit}:off:{offset}"
+        f":sd:{since_days or ''}:rt:{record_type or ''}"
+    )
 
 
 def fetch_sales_payload(
     org_id: uuid.UUID,
     store_id: uuid.UUID | None,
     med_uuid: uuid.UUID | None = None,
+    limit: int = DEFAULT_SALES_LIMIT,
+    offset: int = 0,
+    since_days: int | None = None,
+    record_type: str | None = None,
 ) -> dict:
     with read_session() as rdb:
+        base_filter_query = (
+            rdb.query(SalesRecord)
+            .filter(SalesRecord.organization_id == org_id)
+        )
+        if store_id is not None:
+            base_filter_query = base_filter_query.filter(SalesRecord.store_id == store_id)
+        if med_uuid is not None:
+            base_filter_query = base_filter_query.filter(SalesRecord.medicine_id == med_uuid)
+        if since_days is not None:
+            cutoff_date = date.today() - timedelta(days=since_days - 1)
+            base_filter_query = base_filter_query.filter(SalesRecord.record_date >= cutoff_date)
+        if record_type:
+            base_filter_query = base_filter_query.filter(SalesRecord.record_type == record_type)
+
+        total_count = int(base_filter_query.with_entities(func.count(SalesRecord.id)).scalar() or 0)
+
         query = (
             rdb.query(SalesRecord, Medicine, InventoryBatch)
             .join(
@@ -62,10 +98,16 @@ def fetch_sales_payload(
             query = query.filter(SalesRecord.store_id == store_id)
         if med_uuid is not None:
             query = query.filter(SalesRecord.medicine_id == med_uuid)
+        if since_days is not None:
+            cutoff_date = date.today() - timedelta(days=since_days - 1)
+            query = query.filter(SalesRecord.record_date >= cutoff_date)
+        if record_type:
+            query = query.filter(SalesRecord.record_type == record_type)
 
         rows = (
             query.order_by(SalesRecord.record_date.desc(), SalesRecord.created_at.desc())
-            .limit(100)
+            .offset(offset)
+            .limit(limit)
             .all()
         )
 
@@ -88,7 +130,15 @@ def fetch_sales_payload(
         }
         for rec, med, batch in rows
     ]
-    return {"status": "success", "count": len(data), "data": data}
+    return {
+        "status": "success",
+        "count": len(data),
+        "total_count": total_count,
+        "limit": limit,
+        "offset": offset,
+        "has_more": (offset + len(data)) < total_count,
+        "data": data,
+    }
 
 
 @sales_bp.route("/sales", methods=["GET"])
@@ -111,13 +161,83 @@ def list_sales():
                 "message": "Please select a valid medicine to view its dispensing records.",
             }), 400
 
-    cache_key = sales_cache_key(org_id, store_id, str(med_uuid) if med_uuid else None)
+    limit = DEFAULT_SALES_LIMIT
+    raw_limit = request.args.get("limit")
+    if raw_limit is not None and raw_limit.strip() != "":
+        parsed_limit, limit_err = parse_strict_int(
+            raw_limit, "limit", minimum=1, maximum=MAX_SALES_LIMIT
+        )
+        if limit_err or parsed_limit is None:
+            return jsonify({
+                "status": "error",
+                "code": "VALIDATION_ERROR",
+                "message": f"limit must be an integer between 1 and {MAX_SALES_LIMIT}.",
+            }), 400
+        limit = parsed_limit
+
+    offset = 0
+    raw_offset = request.args.get("offset")
+    if raw_offset is not None and raw_offset.strip() != "":
+        parsed_offset, offset_err = parse_strict_int(
+            raw_offset, "offset", minimum=0, maximum=1_000_000
+        )
+        if offset_err or parsed_offset is None:
+            return jsonify({
+                "status": "error",
+                "code": "VALIDATION_ERROR",
+                "message": "offset must be a non-negative integer.",
+            }), 400
+        offset = parsed_offset
+
+    since_days = None
+    raw_since = request.args.get("since_days")
+    if raw_since is not None and raw_since.strip() != "":
+        parsed_since, since_err = parse_strict_int(
+            raw_since, "since_days", minimum=1, maximum=3650
+        )
+        if since_err or parsed_since is None:
+            return jsonify({
+                "status": "error",
+                "code": "VALIDATION_ERROR",
+                "message": "since_days must be between 1 and 3650.",
+            }), 400
+        since_days = parsed_since
+
+    record_type = None
+    raw_type = request.args.get("record_type")
+    if raw_type is not None and raw_type.strip() != "":
+        candidate_type = raw_type.strip()
+        if candidate_type not in VALID_RECORD_TYPES:
+            return jsonify({
+                "status": "error",
+                "code": "VALIDATION_ERROR",
+                "message": "Invalid record_type filter.",
+            }), 400
+        record_type = candidate_type
+
+    cache_key = sales_cache_key(
+        org_id,
+        store_id,
+        str(med_uuid) if med_uuid else None,
+        limit=limit,
+        offset=offset,
+        since_days=since_days,
+        record_type=record_type,
+    )
     app_obj = current_app._get_current_object()
 
     try:
         payload = read_cache.swr_fetch(
             cache_key,
-            lambda: fetch_sales_payload(org_id, store_id, med_uuid=med_uuid),
+            lambda: fetch_sales_payload(
+                org_id,
+                store_id,
+                med_uuid=med_uuid,
+                limit=limit,
+                offset=offset,
+                since_days=since_days,
+                record_type=record_type,
+            ),
             fresh_ttl=60.0,
             stale_ttl=600.0,
             app=app_obj,
@@ -379,16 +499,7 @@ def create_sale_record():
 
         db.session.flush()
 
-        for target_batch, _ in allocations:
-            evaluate_batch_risk(
-                batch=target_batch,
-                organization_id=org_id,
-                medicine=medicine,
-                persist=True,
-                commit=False,
-                flush_on_persist=False,
-            )
-
+        other_batches: list[InventoryBatch] = []
         if record_type in ("pharmacy_sale", "hospital_ward_usage"):
             other_query = db.session.query(InventoryBatch).filter(
                 InventoryBatch.organization_id == org_id,
@@ -399,13 +510,46 @@ def create_sale_record():
                 other_query = other_query.filter(InventoryBatch.store_id == store_id)
             if evaluated_batch_ids:
                 other_query = other_query.filter(~InventoryBatch.id.in_(evaluated_batch_ids))
-            for other_batch in other_query.all():
+            other_batches = other_query.all()
+
+        batches_to_eval = [target_batch for target_batch, _ in allocations] + other_batches
+        if batches_to_eval:
+            eval_store_id = batches_to_eval[0].store_id if store_id is None else store_id
+            preloaded_demand = calculate_avg_daily_demand(
+                organization_id=org_id,
+                medicine_id=medicine.id,
+                store_id=eval_store_id,
+            )
+            batch_ids_to_eval = [b.id for b in batches_to_eval]
+            existing_alerts = (
+                db.session.query(RiskAlert)
+                .filter(
+                    RiskAlert.organization_id == org_id,
+                    RiskAlert.batch_id.in_(batch_ids_to_eval),
+                )
+                .all()
+            )
+            alerts_by_batch = {alert.batch_id: alert for alert in existing_alerts}
+
+            for b in batches_to_eval:
+                b_demand = (
+                    preloaded_demand
+                    if b.store_id == eval_store_id
+                    else calculate_avg_daily_demand(
+                        organization_id=org_id,
+                        medicine_id=medicine.id,
+                        store_id=b.store_id,
+                    )
+                )
                 evaluate_batch_risk(
-                    batch=other_batch,
+                    batch=b,
                     organization_id=org_id,
                     medicine=medicine,
                     persist=True,
                     commit=False,
+                    preloaded_demand=b_demand,
+                    preloaded_alert=alerts_by_batch.get(b.id),
+                    has_preloaded_alert=True,
                     flush_on_persist=False,
                 )
 

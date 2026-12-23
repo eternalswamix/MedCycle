@@ -134,6 +134,30 @@ class TenantTTLCache:
                 )
         return value
 
+    def fetch_strict(
+        self,
+        key: str,
+        loader,
+        *,
+        ttl_seconds: float = 30.0,
+    ) -> Any:
+        """Serve cached data only while fresh (never serve expired/stale security context)."""
+        if not is_cache_enabled():
+            return loader()
+
+        hit, cached = self.get(key)
+        if hit:
+            return cached
+
+        started_at = time.monotonic()
+        value = loader()
+        now = time.monotonic()
+        with self._lock:
+            if not self._was_invalidated_since(key, started_at):
+                fresh_until = now + ttl_seconds
+                self._store[key] = (fresh_until, fresh_until, value)
+        return value
+
     def _record_invalidation(self, token: str) -> None:
         now = time.monotonic()
         self._invalidations.append((now, token))

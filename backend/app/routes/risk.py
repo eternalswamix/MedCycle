@@ -63,6 +63,8 @@ def fetch_risk_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | None) ->
     counts = {category: 0 for category in RISK_CATEGORIES}
     total_urgent_units = Decimal("0.00")
     total_value_at_risk = Decimal("0.00")
+    total_actionable_value = Decimal("0.00")
+    total_urgent_value = Decimal("0.00")
 
     for level, count_val, units_val, value_val in grouped_rows:
         if level in counts:
@@ -70,8 +72,11 @@ def fetch_risk_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | None) ->
         units_dec = Decimal(str(units_val or 0))
         value_dec = Decimal(str(value_val or 0))
         total_value_at_risk += value_dec
+        if level != "LOW":
+            total_actionable_value += value_dec
         if level in URGENT_RISK_LEVELS:
             total_urgent_units += units_dec
+            total_urgent_value += value_dec
 
     return {
         "status": "success",
@@ -81,6 +86,12 @@ def fetch_risk_summary_payload(org_id: uuid.UUID, store_id: uuid.UUID | None) ->
             "total_urgent_units_at_risk": float(round(total_urgent_units, 2)),
             "total_estimated_value_at_risk_inr": float(
                 round(total_value_at_risk, 2)
+            ),
+            "total_actionable_value_at_risk_inr": float(
+                round(total_actionable_value, 2)
+            ),
+            "total_urgent_value_at_risk_inr": float(
+                round(total_urgent_value, 2)
             ),
             "currency": "INR",
         },

@@ -242,6 +242,7 @@ function OrganizationEditForm({ organization, canManage, onSaved, onError }) {
 export default function OrganizationSettingsPage({ embedded = false }) {
   const { organization, isMultiStore, can, refreshWorkspace, switchOrganization } = useOrganization();
   const canManage = can('org.manage');
+  const canCreateOrg = can('org.create');
 
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -323,7 +324,7 @@ export default function OrganizationSettingsPage({ embedded = false }) {
     return <Navigate to="/settings" replace />;
   }
 
-  const newOrgButton = (
+  const newOrgButton = canCreateOrg ? (
     <button
       type="button"
       onClick={() => {
@@ -336,7 +337,7 @@ export default function OrganizationSettingsPage({ embedded = false }) {
       <Icon name="plus" className="h-4 w-4" />
       New Organization
     </button>
-  );
+  ) : null;
 
   return (
     <>
