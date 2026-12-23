@@ -135,7 +135,9 @@ export default function ForecastPage() {
         });
         const list = res.data ?? [];
         setMedicines(list);
-        if (list.length > 0) setSelectedMedicineId(list[0].id);
+        setSelectedMedicineId((prev) =>
+          prev && list.some((m) => m.id === prev) ? prev : (list[0]?.id || '')
+        );
       } catch (err) {
         if (err?.name !== 'AbortError') setMedicinesError(err.message);
       } finally {
@@ -246,7 +248,7 @@ export default function ForecastPage() {
         {forecast?.disclaimer}
       </NoticeBanner>
 
-      <Panel>
+      <Panel className="!overflow-visible">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
           <SearchableSelect
             name="medicine_id"
